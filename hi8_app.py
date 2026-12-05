@@ -1,4 +1,5 @@
 """Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -12,6 +13,15 @@ PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
 PREVIEW_SECONDS = 15
 _enhancer = None
 STOP = threading.Event()
+
+
+def notify(message: str) -> None:
+    """Muestra una notificación de macOS con sonido (no falla si no se puede)."""
+    script = ['-e', 'on run argv',
+              '-e', 'display notification (item 1 of argv) with title "MAG-Restauración Hi8" '
+                    'sound name "Glass"',
+              '-e', 'end run']
+    subprocess.run(["osascript", *script, message], check=False)
 
 
 def get_enhancer():
@@ -92,8 +102,13 @@ def run_full(files, paths, out_dir, *controls, progress=gr.Progress()):
         try:
             eng.process(src, out, p, enh, progress=cb, stop=STOP)
         except eng.Cancelled:
+            notify(f"Cancelado. {len(results)} vídeo(s) terminados.")
             return results, f"⏹ Cancelado. {len(results)} vídeo(s) terminados en {dest}"
+        except Exception as e:
+            notify(f"Error en {src.name}: {e}"[:200])
+            raise
         results.append(str(out))
+    notify(f"Terminado: {len(results)} vídeo(s) restaurados.")
     return results, f"✔ {len(results)} vídeo(s) guardados en {dest}"
 
 
