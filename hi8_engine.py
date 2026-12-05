@@ -141,7 +141,7 @@ class AIEnhancer:
 
 # ---------- Pipes ----------
 def _reader(src, chain, start, dur, log):
-    cmd = ["ffmpeg", "-v", "error"]
+    cmd = ["ffmpeg", "-v", "warning"]
     if start is not None:
         cmd += ["-ss", str(start)]
     cmd += ["-i", str(src)]
@@ -152,7 +152,7 @@ def _reader(src, chain, start, dur, log):
 
 
 def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
-    cmd = ["ffmpeg", "-v", "error", "-y",
+    cmd = ["ffmpeg", "-v", "warning", "-y",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}",
            "-r", fps_str, "-i", "-"]
     if start is not None:
@@ -168,7 +168,7 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
         cmd += ["-map", "0:v", "-pix_fmt", "yuv420p"]
     cmd += ["-map", "1:a?", "-c:v", "h264_videotoolbox", "-b:v", p.bitrate,
             "-maxrate", p.bitrate, "-bufsize", p.bitrate, "-profile:v", "high",
-            "-tag:v", "avc1", "-c:a", "copy", "-shortest", "-movflags", "+faststart", str(out)]
+            "-tag:v", "avc1", "-c:a", "copy", "-movflags", "+faststart", str(out)]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
 
 
@@ -245,7 +245,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
             raise Cancelled()
         if write_failed.is_set() or rc != 0 or n == 0:
             rlog.seek(0), wlog.seek(0)
-            raise RuntimeError(f"FFmpeg falló ({n} frames):\n{rlog.read()[-800:]}\n{wlog.read()[-800:]}")
+            raise RuntimeError(f"FFmpeg falló ({n} frames, código {rc}, escritor cortado: {write_failed.is_set()}):\n{rlog.read()[-800:]}\n{wlog.read()[-800:]}")
     return Path(out)
 
 
