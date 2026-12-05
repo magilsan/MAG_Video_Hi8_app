@@ -1,0 +1,14 @@
+{
+  "denoise": 4.0,
+  "contrast": 1.05,
+  "brightness": 0.01,
+  "saturation": 1.15,
+  "sharpen": 0.6,
+  "ai_blend": 0.6,
+  "force_deint": false,
+  "bitrate": "12M",
+  "crop_bottom": 0,
+  "chroma_shift": 0,
+  "ai_res": "540 (calidad)",
+  "codec": "H.264 (compatible)"
+}

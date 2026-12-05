@@ -1,4 +1,6 @@
 """Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
+import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +16,10 @@ PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
 PREVIEW_SECONDS = 15
 COPY_DIR = Path.home() / ".cache" / "hi8" / "copias"
 FREE_MARGIN = 10 * 1024**3   # dejar siempre 10 GB libres en el Mac
+PROFILES_DIR = Path(__file__).parent / "perfiles"
+# Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
+CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
+                 "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec"]
 _enhancer = None
 STOP = threading.Event()
 
@@ -49,6 +55,31 @@ def copy_local(src: Path, progress, label: str) -> Path:
             done += len(chunk)
             progress(0, desc=f"{label} Copiando {src.name} al Mac… {done * 100 // size}%")
     return dst
+
+
+def list_profiles() -> list[str]:
+    return sorted(f.stem for f in PROFILES_DIR.glob("*.json"))
+
+
+def save_profile(name, *values):
+    name = re.sub(r"[^\w \-]", "", str(name))  # solo letras, números, espacio, - y _
+    name = re.sub(r"\s+", " ", name).strip()     # sin espacios repetidos
+    if not name:
+        raise gr.Error("Escribe un nombre para el perfil")
+    PROFILES_DIR.mkdir(exist_ok=True)
+    data = dict(zip(CONTROL_NAMES, values))
+    (PROFILES_DIR / f"{name}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    gr.Info(f"Perfil «{name}» guardado")
+    return gr.update(choices=list_profiles(), value=name)
+
+
+def load_profile(name):
+    path = PROFILES_DIR / f"{name}.json"
+    if not name or not path.exists():
+        return [gr.update() for _ in CONTROL_NAMES]
+    data = json.loads(path.read_text())
+    # gr.update() sin valor = "deja este control como está" (por si falta en el perfil)
+    return [data[n] if n in data else gr.update() for n in CONTROL_NAMES]
 
 
 def get_enhancer():
@@ -172,6 +203,14 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                 gr.Radio(["H.264 (compatible)", "HEVC / H.265 (mitad de tamaño)"],
                          value="H.264 (compatible)", label="Formato del vídeo final"),
             ]
+    with gr.Row():
+        profile = gr.Dropdown(list_profiles(), label="Perfil de ajustes (cargar)", scale=2)
+        profile_name = gr.Textbox(label="Nombre para guardar los ajustes actuales",
+                                  placeholder="ej. Boda 1994", scale=2)
+        btn_save = gr.Button("💾 Guardar perfil", scale=1)
+    profile.change(load_profile, profile, controls)
+    btn_save.click(save_profile, [profile_name, *controls], profile)
+
     for c in (files, paths):
         c.change(show_info, [files, paths], info)
 
