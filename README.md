@@ -43,9 +43,11 @@ Solo la primera vez:
    ```bash
    cd ~/Documents/MAG_Video_Hi8_app && zsh mac_app/empaquetar.sh
    ```
-   Se genera `dist/MAG Restauracion Hi8.zip` (unos 150 KB).
-2. Pásalo al otro Mac (AirDrop, USB, correo…), haz doble clic en el `.zip` y arrastra
-   **MAG Restauracion Hi8** a la carpeta **Aplicaciones**.
+   Se genera `dist/MAG Restauracion Hi8.zip` (unos 170 KB).
+2. Pásalo al otro Mac (AirDrop, USB, correo…) y haz doble clic en el `.zip`. Aparece una
+   carpeta con dos cosas:
+   - **MAG Restauracion Hi8**: la app. Arrástrala a la carpeta **Aplicaciones**.
+   - **Manual de uso.html**: este manual. Se abre con doble clic en el navegador.
 3. **La primera vez macOS la bloquea**, porque no está firmada por un desarrollador de Apple:
    - Doble clic en la app → aparece un aviso → pulsa **Aceptar**.
    - Abre **Ajustes del Sistema → Privacidad y seguridad**, baja hasta el final y pulsa
@@ -75,6 +77,9 @@ Se abre una **ventana de Terminal** y, unos segundos después, el programa en el
 
 > ⚠️ **No cierres la ventana de Terminal mientras uses el programa**: es el «motor».
 > La página del navegador es solo el «volante».
+
+**Ayuda**: la pestaña **📖 Ayuda**, arriba del todo, tiene este manual completo, con cada
+sección en un apartado plegable.
 
 **Cerrar**: pulsa **Ctrl + C** en la ventana de Terminal (o ciérrala). Si hay un vídeo
 procesándose, se interrumpe.
@@ -342,6 +347,7 @@ por cinta, temporales).
 | `hi8_stabilizer.py` | La estabilización de imagen (OpenCV) |
 | `hi8_color.py` | El balance de blancos automático |
 | `hi8_suggest.py` | El botón «Sugerir ajustes» |
+| `hi8_manual.py` | Este manual: pestaña 📖 Ayuda y página HTML del .zip |
 | `hi8_restore.py` | Versión antigua de línea de comandos, solo FFmpeg |
 | `perfiles/` | Perfiles de ajustes (archivos JSON) |
 | `tests/` | Tests automáticos |

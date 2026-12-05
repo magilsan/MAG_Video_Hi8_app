@@ -10,11 +10,11 @@ APP="dist/$NOMBRE.app"
 C="$APP/Contents"
 
 echo "▶ Creando $APP (versión $VERSION)"
-rm -rf "$APP" "dist/$NOMBRE.zip"
+rm -rf "$APP" "dist/$NOMBRE.zip" "dist/paquete"
 mkdir -p "$C/MacOS" "$C/Resources/app/perfiles"
 
 # 1. Código del programa (solo lo necesario: nada de tests, .venv ni git)
-cp hi8_*.py pyproject.toml uv.lock "$C/Resources/app/"
+cp hi8_*.py pyproject.toml uv.lock README.md "$C/Resources/app/"   # README = manual de la pestaña Ayuda
 cp "perfiles/Por defecto.json" "$C/Resources/app/perfiles/"
 
 # 2. Arranque
@@ -60,7 +60,14 @@ PLIST
 # xattr -cr: quita atributos extendidos (etiquetas del Finder, procedencia…) que impiden firmar
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
-ditto -c -k --keepParent "$APP" "dist/$NOMBRE.zip"
+
+# 6. El .zip lleva una carpeta con la app y el manual como página web
+PAQUETE="dist/paquete/$NOMBRE"
+mkdir -p "$PAQUETE"
+ditto --norsrc --noextattr "$APP" "$PAQUETE/$NOMBRE.app"
+uv run --quiet python hi8_manual.py "$PAQUETE/Manual de uso.html"
+ditto -c -k --norsrc --noextattr --keepParent "$PAQUETE" "dist/$NOMBRE.zip"   # sin atributos ocultos (archivos ._)
+rm -rf "dist/paquete"
 
 echo "✅ Listo:"
 ls -lh "dist/$NOMBRE.zip" | awk '{print "   " $5 "  " $9 " " $10 " " $11 " " $12}'

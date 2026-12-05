@@ -8,6 +8,7 @@ Aplicación local para restaurar vídeos digitalizados de cintas Hi8 en un Mac c
 - `hi8_color.py` — balance de blancos automático (gray world suavizado en el tiempo).
 - `hi8_suggest.py` — botón «Sugerir ajustes»: mide la cinta con muestras y propone valores (reglas calibradas con cintas reales).
 - `hi8_app.py` — interfaz web Gradio.
+- `README.md` es el **manual de uso**: se muestra en la pestaña 📖 Ayuda (`hi8_manual.py`) y va como HTML en el .zip. Actualizarlo con cada función nueva.
 - `hi8_restore.py` — versión de línea de comandos, solo FFmpeg (sin IA).
 - `PENDIENTE.md` — ideas pendientes. Al terminar una, borrarla de ahí.
 - `mac_app/` — empaquetado como app de macOS (`zsh mac_app/empaquetar.sh` → `dist/`). La app no debe escribir nunca dentro del .app (rompe la firma): datos en `~/Library/Application Support/MAG-Restauracion-Hi8/`.

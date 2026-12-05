@@ -11,6 +11,7 @@ from pathlib import Path
 import gradio as gr
 
 import hi8_engine as eng
+import hi8_manual
 import hi8_suggest
 
 DEFAULT_OUT = Path.home() / "Desktop" / "Videos HI8" / "restaurados"
@@ -214,103 +215,114 @@ def run_full(files, paths, out_dir, copy_external, *controls, progress=gr.Progre
 
 with gr.Blocks(title="MAG-Restauración Hi8") as app:
     gr.Markdown("# 📼 MAG-Restauración Hi8 · FFmpeg + IA (Apple Silicon)")
-    c = {}  # controles por nombre: el orden en pantalla ya no importa (ver CONTROL_NAMES)
-
-    with gr.Row():
-        # ---------- Columna izquierda: vídeos ----------
-        with gr.Column(scale=1):
-            gr.Markdown("### 1. Vídeos")
-            files = gr.File(label="Vídeos MP4 (arrastra uno o varios)", file_count="multiple",
-                            file_types=[".mp4"], type="filepath")
-            paths = gr.Textbox(label="…o rutas locales (una por línea, evita copiar archivos grandes)",
-                               lines=2, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
-            info = gr.Markdown("_Sin vídeos seleccionados_")
-            btn_suggest = gr.Button("🪄 Sugerir ajustes (analiza la cinta en unos segundos)")
-            suggestion = gr.Markdown()
-
-        # ---------- Columna derecha: ajustes ----------
-        with gr.Column(scale=1):
-            gr.Markdown("### 2. Ajustes")
-            with gr.Row():
-                # value=None: empieza vacío; si no, el primero aparece elegido sin haberse cargado
-                profile = gr.Dropdown(list_profiles(), value=None, label="Cargar perfil", scale=2)
-                profile_name = gr.Textbox(label="Guardar ajustes como…",
-                                          placeholder="ej. Boda 1994", scale=2)
-                btn_save = gr.Button("💾 Guardar", scale=1, min_width=80)
-
-            with gr.Accordion("🎞️ Imagen", open=True):
-                c["denoise"] = gr.Slider(0, 12, 4.0, step=0.5, label="Reducción de ruido (denoise)",
-                                         info="Mucho deja la imagen 'de cera'. 2–4 suele ir bien")
-                c["sharpen"] = gr.Slider(0.0, 2.0, 0.6, step=0.1, label="Enfoque (sharpen)",
-                                         info="0 = sin enfoque. Más de 1,5 crea halos")
-                c["stabilize"] = gr.Slider(0, 60, 0, step=5, label="Quitar temblor (stabilize)",
-                                           info="0 = no · 15 suave · 30 normal · 60 fuerte")
-                c["crop_bottom"] = gr.Slider(0, 40, 0, step=2, label="Recortar abajo (crop_bottom)",
-                                             info="Píxeles de ruido o línea negra en el borde inferior")
-                c["force_deint"] = gr.Checkbox(False, label="Forzar desentrelazado (force_deint)",
-                                               info="Solo si ves 'peines' en los bordes al moverse")
-
-            with gr.Accordion("🎨 Color", open=True):
-                c["contrast"] = gr.Slider(0.8, 1.5, 1.05, step=0.01, label="Contraste (contrast)")
-                c["brightness"] = gr.Slider(-0.2, 0.2, 0.01, step=0.01, label="Brillo (brightness)")
-                c["saturation"] = gr.Slider(0.5, 1.8, 1.15, step=0.01, label="Saturación (saturation)",
-                                            info="Intensidad del color. 1 = sin cambios")
-                c["auto_wb"] = gr.Slider(0, 1, 0, step=0.1, label="Balance de blancos automático (auto_wb)",
-                                         info="Quita dominantes amarillas o azules. 0,5 recomendado")
-                c["chroma_shift"] = gr.Slider(-10, 10, 0, step=1, label="Alinear el color (chroma_shift)",
-                                              info="Si el color 'se sale' de los bordes hacia un lado")
-
-            with gr.Accordion("🔊 Audio", open=False):
-                c["normalize_audio"] = gr.Checkbox(
-                    False, label=f"Igualar volumen entre cintas (normalize_audio, {eng.TARGET_LUFS:g} LUFS)")
-                c["audio_denoise"] = gr.Slider(0, 30, 0, step=1, label="Quitar soplido (audio_denoise, dB)",
-                                               info="0 = audio original intacto. 10–12 recomendado")
-
-            with gr.Accordion("🤖 Inteligencia artificial", open=False):
-                c["ai_blend"] = gr.Slider(0.0, 1.0, 0.6, step=0.05, label="Mezcla de IA (ai_blend)",
-                                          info="0 = sin IA (mucho más rápido). Más de 0,8 puede verse artificial")
-                c["ai_res"] = gr.Radio(["540 (calidad)", "360 (rápido)"], value="540 (calidad)",
-                                       label="Resolución de trabajo de la IA (ai_res)",
-                                       info="360 es el doble de rápido")
-
-            with gr.Accordion("💾 Formato de salida", open=False):
-                c["codec"] = gr.Radio(["H.264 (compatible)", "HEVC / H.265 (mitad de tamaño)"],
-                                      value="H.264 (compatible)", label="Formato del vídeo (codec)")
-                c["bitrate"] = gr.Dropdown(["8M", "12M", "18M", "25M"], value="12M",
-                                           allow_custom_value=True, label="Calidad (bitrate)",
-                                           info="Más = mejor y más grande. Con HEVC, 8M ≈ 12M de H.264")
-
-    # La lista sigue el orden de CONTROL_NAMES, que es el que esperan make_params y los perfiles
-    controls = [c[name] for name in CONTROL_NAMES]
-
-    # ---------- Acciones ----------
-    gr.Markdown("### 3. Acciones")
     with gr.Tabs():
-        with gr.Tab("▶ Preview (15 s)"):
-            with gr.Row():
-                start = gr.Textbox("00:01:00", label="Inicio del preview (hh:mm:ss)", scale=1)
-                btn_prev = gr.Button("▶ Generar Preview (15s)", variant="secondary", scale=1)
-            preview = gr.Video(label="Antes (izquierda) vs después (derecha)")
+        with gr.Tab("🎬 Restaurar"):
+            c = {}  # controles por nombre: el orden en pantalla ya no importa (ver CONTROL_NAMES)
 
-        with gr.Tab("⚙ Procesar vídeos completos"):
             with gr.Row():
-                out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
-                btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
-                btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
-            copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
-                                        "discos externos (más fiable; la copia se borra al terminar)")
-            status = gr.Markdown()
-            results = gr.Files(label="Resultados")
+                # ---------- Columna izquierda: vídeos ----------
+                with gr.Column(scale=1):
+                    gr.Markdown("### 1. Vídeos")
+                    files = gr.File(label="Vídeos MP4 (arrastra uno o varios)", file_count="multiple",
+                                    file_types=[".mp4"], type="filepath")
+                    paths = gr.Textbox(label="…o rutas locales (una por línea, evita copiar archivos grandes)",
+                                       lines=2, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
+                    info = gr.Markdown("_Sin vídeos seleccionados_")
+                    btn_suggest = gr.Button("🪄 Sugerir ajustes (analiza la cinta en unos segundos)")
+                    suggestion = gr.Markdown()
 
-        with gr.Tab("📸 Guardar fotograma"):
-            with gr.Row():
-                frame_pos = gr.Textbox("00:01:00", label="Posición en la cinta (hh:mm:ss)", scale=1)
-                frame_version = gr.Radio(["Original (4:3)", "Restaurado (ajustes actuales)"],
-                                         value="Original (4:3)", label="Versión", scale=1)
-                frames_dir = gr.Textbox(str(FRAMES_DIR), label="Carpeta de fotogramas", scale=2)
-                btn_frame = gr.Button("📸 Guardar fotograma", scale=1)
-            frame_status = gr.Markdown()
-            frame_img = gr.Image(label="Fotograma guardado", type="filepath", interactive=False)
+                # ---------- Columna derecha: ajustes ----------
+                with gr.Column(scale=1):
+                    gr.Markdown("### 2. Ajustes")
+                    with gr.Row():
+                        # value=None: empieza vacío; si no, el primero aparece elegido sin haberse cargado
+                        profile = gr.Dropdown(list_profiles(), value=None, label="Cargar perfil", scale=2)
+                        profile_name = gr.Textbox(label="Guardar ajustes como…",
+                                                  placeholder="ej. Boda 1994", scale=2)
+                        btn_save = gr.Button("💾 Guardar", scale=1, min_width=80)
+
+                    with gr.Accordion("🎞️ Imagen", open=True):
+                        c["denoise"] = gr.Slider(0, 12, 4.0, step=0.5, label="Reducción de ruido (denoise)",
+                                                 info="Mucho deja la imagen 'de cera'. 2–4 suele ir bien")
+                        c["sharpen"] = gr.Slider(0.0, 2.0, 0.6, step=0.1, label="Enfoque (sharpen)",
+                                                 info="0 = sin enfoque. Más de 1,5 crea halos")
+                        c["stabilize"] = gr.Slider(0, 60, 0, step=5, label="Quitar temblor (stabilize)",
+                                                   info="0 = no · 15 suave · 30 normal · 60 fuerte")
+                        c["crop_bottom"] = gr.Slider(0, 40, 0, step=2, label="Recortar abajo (crop_bottom)",
+                                                     info="Píxeles de ruido o línea negra en el borde inferior")
+                        c["force_deint"] = gr.Checkbox(False, label="Forzar desentrelazado (force_deint)",
+                                                       info="Solo si ves 'peines' en los bordes al moverse")
+
+                    with gr.Accordion("🎨 Color", open=True):
+                        c["contrast"] = gr.Slider(0.8, 1.5, 1.05, step=0.01, label="Contraste (contrast)")
+                        c["brightness"] = gr.Slider(-0.2, 0.2, 0.01, step=0.01, label="Brillo (brightness)")
+                        c["saturation"] = gr.Slider(0.5, 1.8, 1.15, step=0.01, label="Saturación (saturation)",
+                                                    info="Intensidad del color. 1 = sin cambios")
+                        c["auto_wb"] = gr.Slider(0, 1, 0, step=0.1, label="Balance de blancos automático (auto_wb)",
+                                                 info="Quita dominantes amarillas o azules. 0,5 recomendado")
+                        c["chroma_shift"] = gr.Slider(-10, 10, 0, step=1, label="Alinear el color (chroma_shift)",
+                                                      info="Si el color 'se sale' de los bordes hacia un lado")
+
+                    with gr.Accordion("🔊 Audio", open=False):
+                        c["normalize_audio"] = gr.Checkbox(
+                            False, label=f"Igualar volumen entre cintas (normalize_audio, {eng.TARGET_LUFS:g} LUFS)")
+                        c["audio_denoise"] = gr.Slider(0, 30, 0, step=1, label="Quitar soplido (audio_denoise, dB)",
+                                                       info="0 = audio original intacto. 10–12 recomendado")
+
+                    with gr.Accordion("🤖 Inteligencia artificial", open=False):
+                        c["ai_blend"] = gr.Slider(0.0, 1.0, 0.6, step=0.05, label="Mezcla de IA (ai_blend)",
+                                                  info="0 = sin IA (mucho más rápido). Más de 0,8 puede verse artificial")
+                        c["ai_res"] = gr.Radio(["540 (calidad)", "360 (rápido)"], value="540 (calidad)",
+                                               label="Resolución de trabajo de la IA (ai_res)",
+                                               info="360 es el doble de rápido")
+
+                    with gr.Accordion("💾 Formato de salida", open=False):
+                        c["codec"] = gr.Radio(["H.264 (compatible)", "HEVC / H.265 (mitad de tamaño)"],
+                                              value="H.264 (compatible)", label="Formato del vídeo (codec)")
+                        c["bitrate"] = gr.Dropdown(["8M", "12M", "18M", "25M"], value="12M",
+                                                   allow_custom_value=True, label="Calidad (bitrate)",
+                                                   info="Más = mejor y más grande. Con HEVC, 8M ≈ 12M de H.264")
+
+            # La lista sigue el orden de CONTROL_NAMES, que es el que esperan make_params y los perfiles
+            controls = [c[name] for name in CONTROL_NAMES]
+
+            # ---------- Acciones ----------
+            gr.Markdown("### 3. Acciones")
+            with gr.Tabs():
+                with gr.Tab("▶ Preview (15 s)"):
+                    with gr.Row():
+                        start = gr.Textbox("00:01:00", label="Inicio del preview (hh:mm:ss)", scale=1)
+                        btn_prev = gr.Button("▶ Generar Preview (15s)", variant="secondary", scale=1)
+                    preview = gr.Video(label="Antes (izquierda) vs después (derecha)")
+
+                with gr.Tab("⚙ Procesar vídeos completos"):
+                    with gr.Row():
+                        out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
+                        btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
+                        btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
+                    copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
+                                                "discos externos (más fiable; la copia se borra al terminar)")
+                    status = gr.Markdown()
+                    results = gr.Files(label="Resultados")
+
+                with gr.Tab("📸 Guardar fotograma"):
+                    with gr.Row():
+                        frame_pos = gr.Textbox("00:01:00", label="Posición en la cinta (hh:mm:ss)", scale=1)
+                        frame_version = gr.Radio(["Original (4:3)", "Restaurado (ajustes actuales)"],
+                                                 value="Original (4:3)", label="Versión", scale=1)
+                        frames_dir = gr.Textbox(str(FRAMES_DIR), label="Carpeta de fotogramas", scale=2)
+                        btn_frame = gr.Button("📸 Guardar fotograma", scale=1)
+                    frame_status = gr.Markdown()
+                    frame_img = gr.Image(label="Fotograma guardado", type="filepath", interactive=False)
+
+        with gr.Tab("📖 Ayuda"):
+            # El manual es el README.md: un solo texto para GitHub, la app y la página web.
+            # Aquí cada sección se muestra como un apartado plegable.
+            intro, secciones = hi8_manual.sections()
+            gr.Markdown(intro)
+            for titulo, contenido in secciones:
+                with gr.Accordion(titulo, open=False):
+                    gr.Markdown(contenido)
 
     # ---------- Qué hace cada botón ----------
     for comp in (files, paths):
