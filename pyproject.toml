@@ -8,3 +8,13 @@ dependencies = [
     "opencv-python>=5.1.0.95",
     "torch>=2.15.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+# Para que los tests puedan importar hi8_engine, hi8_app... desde la carpeta del proyecto
+pythonpath = ["."]
+testpaths = ["tests"]

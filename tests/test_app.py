@@ -1,0 +1,53 @@
+"""Tests de la interfaz (hi8_app.py): parámetros, perfiles y utilidades."""
+import json
+from pathlib import Path
+
+import pytest
+
+import hi8_app as app
+import hi8_engine as eng
+
+VALORES = [2.5, 1.1, 0.0, 1.2, 0.4, 0.6, False, "8M", 16, 2,
+           "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12]
+
+
+def test_make_params_traduce_la_interfaz():
+    p = app.make_params(*VALORES)
+    assert p.ai_res == 360
+    assert p.codec == "hevc"
+    assert (p.crop_bottom, p.stabilize, p.audio_denoise) == (16, 30, 12)
+
+
+def test_hay_un_nombre_por_cada_control():
+    assert len(app.CONTROL_NAMES) == len(VALORES)
+
+
+def test_perfil_por_defecto_coincide_con_los_valores_del_motor():
+    """Si alguien cambia un valor por defecto en un sitio y no en el otro, este test avisa."""
+    datos = json.loads((app.PROFILES_DIR / "Por defecto.json").read_text())
+    assert set(datos) == set(app.CONTROL_NAMES)
+    assert app.make_params(*app.load_profile("Por defecto")) == eng.Params()
+
+
+def test_guardar_y_cargar_perfil(tmp_path, monkeypatch):
+    # monkeypatch cambia cosas solo durante este test: así no tocamos los perfiles reales
+    monkeypatch.setattr(app, "PROFILES_DIR", tmp_path)
+    monkeypatch.setattr(app.gr, "Info", lambda msg: None)
+    app.save_profile("Boda / 1994!", *VALORES)
+    assert app.list_profiles() == ["Boda 1994"]  # símbolos raros eliminados
+    assert app.load_profile("Boda 1994") == VALORES
+
+
+def test_perfil_sin_nombre_da_error():
+    with pytest.raises(app.gr.Error):
+        app.save_profile("  !! ", *VALORES)
+
+
+def test_disco_externo():
+    assert app.is_external(Path("/Volumes/NO NAME/video.mp4"))
+    assert not app.is_external(Path.home() / "Desktop" / "video.mp4")
+
+
+@pytest.mark.parametrize("segundos, texto", [(75, "1 min 15s"), (3 * 3600 + 5 * 60, "3h 05min")])
+def test_formato_tiempo_restante(segundos, texto):
+    assert app.fmt_eta(segundos) == texto
