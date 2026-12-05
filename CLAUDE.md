@@ -9,6 +9,7 @@ Aplicación local para restaurar vídeos digitalizados de cintas Hi8 en un Mac c
 - `hi8_suggest.py` — botón «Sugerir ajustes»: mide la cinta con muestras y propone valores (reglas calibradas con cintas reales).
 - `hi8_app.py` — interfaz web Gradio.
 - `hi8_restore.py` — versión de línea de comandos, solo FFmpeg (sin IA).
+- `PENDIENTE.md` — ideas pendientes. Al terminar una, borrarla de ahí.
 - Dependencias gestionadas con **uv** (`pyproject.toml` + `uv.lock`). Nunca usar pip.
 
 ## Comandos
