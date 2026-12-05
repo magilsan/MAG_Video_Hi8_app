@@ -46,6 +46,7 @@ mientras uses la app; para cerrarla, pulsa **Ctrl+C** en ella.
 | Formato del vídeo final | H.264 (compatible) o HEVC (mitad de tamaño) | H.264 |
 | stabilize | Quita el temblor de cámara. 15 suave · 30 normal · 60 fuerte | 0 |
 | audio_denoise | Quita el soplido del audio (dB). 0 = audio original intacto | 0 |
+| auto_wb | Balance de blancos automático: quita dominantes amarillas/azules. 0.5 recomendado | 0 |
 
 Opciones de procesado:
 - **Copiar al Mac antes de procesar**: los vídeos de discos externos se copian primero
@@ -67,6 +68,7 @@ Los resultados se guardan por defecto en `~/Desktop/Videos HI8/restaurados/`.
 | `hi8_app.py` | La interfaz web (Gradio) |
 | `hi8_engine.py` | El motor: análisis, filtros FFmpeg, IA y codificación |
 | `hi8_stabilizer.py` | La estabilización de imagen (OpenCV) |
+| `hi8_color.py` | El balance de blancos automático |
 | `hi8_restore.py` | Versión de línea de comandos, solo FFmpeg (sin IA) |
 | `perfiles/` | Perfiles de ajustes guardados (archivos JSON) |
 | `tests/` | Tests automáticos (`uv run pytest`) |

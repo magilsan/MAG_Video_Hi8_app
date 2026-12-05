@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+import hi8_color as color
 import hi8_stabilizer as stab
 
 INTERLACED = {"tt", "bb", "tb", "bt"}
@@ -47,6 +48,7 @@ class Params:
     codec: str = "h264"       # "h264" (compatible) o "hevc" (H.265, mitad de tamaño)
     stabilize: int = 0        # radio de suavizado en frames (0 = sin estabilizar)
     audio_denoise: float = 0  # dB de reducción del soplido (0 = audio original copiado)
+    auto_wb: float = 0        # balance de blancos automático (0 = no, 1 = corrección completa)
 
 
 # ---------- Análisis ----------
@@ -238,6 +240,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     stop = stop or threading.Event()
     mats = (analyze_stabilization(src, info, p, start, dur, total, progress, stop)
             if p.stabilize > 0 else None)
+    wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
     q_in, q_out = queue.Queue(maxsize=8), queue.Queue(maxsize=8)
     write_failed = threading.Event()
 
@@ -272,8 +275,10 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
             while (buf := q_in.get()) is not None:
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
-                if use_ai or mats is not None:
+                if use_ai or mats is not None or wb is not None:
                     frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
+                    if wb is not None:    # color primero, para que la IA trabaje ya corregido
+                        frame = wb(frame)
                     if mats is not None:  # estabilizar antes de la IA
                         frame = stab.warp(frame, mats[min(n, len(mats) - 1)])
                     if use_ai:

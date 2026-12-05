@@ -53,7 +53,8 @@ def test_probe(video):
 
 def test_procesado_completo(video, tmp_path):
     out = tmp_path / "salida.mp4"
-    p = eng.Params(ai_blend=0, stabilize=15, audio_denoise=10, codec="hevc", bitrate="4M")
+    p = eng.Params(ai_blend=0, stabilize=15, audio_denoise=10, auto_wb=0.5,
+                   codec="hevc", bitrate="4M")
     eng.process(video, out, p)
     s = probe_streams(out)
     assert s["video"]["codec_name"] == "hevc"

@@ -5,6 +5,7 @@ Aplicación local para restaurar vídeos digitalizados de cintas Hi8 en un Mac c
 ## Archivos
 - `hi8_engine.py` — motor: análisis (ffprobe), fase 1 FFmpeg, fase 2 IA (Real-ESRGAN en MPS), pipes y codificación.
 - `hi8_stabilizer.py` — estabilización de imagen en dos pasadas con OpenCV (el FFmpeg de Homebrew no trae vidstab).
+- `hi8_color.py` — balance de blancos automático (gray world suavizado en el tiempo).
 - `hi8_app.py` — interfaz web Gradio.
 - `hi8_restore.py` — versión de línea de comandos, solo FFmpeg (sin IA).
 - Dependencias gestionadas con **uv** (`pyproject.toml` + `uv.lock`). Nunca usar pip.

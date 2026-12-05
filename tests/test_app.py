@@ -8,14 +8,14 @@ import hi8_app as app
 import hi8_engine as eng
 
 VALORES = [2.5, 1.1, 0.0, 1.2, 0.4, 0.6, False, "8M", 16, 2,
-           "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12]
+           "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12, 0.5]
 
 
 def test_make_params_traduce_la_interfaz():
     p = app.make_params(*VALORES)
     assert p.ai_res == 360
     assert p.codec == "hevc"
-    assert (p.crop_bottom, p.stabilize, p.audio_denoise) == (16, 30, 12)
+    assert (p.crop_bottom, p.stabilize, p.audio_denoise, p.auto_wb) == (16, 30, 12, 0.5)
 
 
 def test_hay_un_nombre_por_cada_control():

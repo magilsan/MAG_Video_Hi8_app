@@ -12,5 +12,6 @@
   "ai_res": "540 (calidad)",
   "codec": "H.264 (compatible)",
   "stabilize": 0,
-  "audio_denoise": 0
+  "audio_denoise": 0,
+  "auto_wb": 0
 }
