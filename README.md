@@ -1,21 +1,77 @@
 # 📼 MAG-Restauración Hi8 · FFmpeg + IA (Apple Silicon)
 
-Restaura vídeos digitalizados de cintas Hi8: desentrelazado, reducción de ruido, color,
-corrección a 4:3 y mejora con IA (Real-ESRGAN) usando la GPU del chip M3.
+Restaura vídeos digitalizados de cintas Hi8 en un Mac con chip M: limpia el ruido,
+mejora el color, corrige la forma de la imagen a 4:3, quita el temblor de la cámara,
+reduce el soplido del audio y mejora la nitidez con IA (Real-ESRGAN) usando la GPU.
 
-## Requisitos
-- Mac con Apple Silicon
-- [Homebrew](https://brew.sh) con `ffmpeg`: `brew install ffmpeg`
+## Requisitos (solo la primera vez)
+- Mac con Apple Silicon (M1, M2, M3…)
+- [Homebrew](https://brew.sh) con FFmpeg: `brew install ffmpeg`
 - [uv](https://docs.astral.sh/uv/): `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- Instalar las librerías del proyecto:
+  ```bash
+  cd ~/Documents/MAG_Video_Hi8_app && uv sync
+  ```
 
-## Uso
-```bash
-cd ~/Documents/MAG_Video_Hi8_app
-uv sync              # instala las librerías (solo la primera vez o tras cambios)
-uv run hi8_app.py    # abre la aplicación en el navegador
-```
+## Abrir la aplicación
+- **Doble clic** en `MAG-Restauracion Hi8.command` (en el Escritorio) o en
+  `Abrir MAG-Restauracion Hi8.command` (en la carpeta del proyecto).
+- O desde la terminal:
+  ```bash
+  cd ~/Documents/MAG_Video_Hi8_app && uv run hi8_app.py
+  ```
 
-Versión de línea de comandos (sin IA):
+Se abre en el navegador (`http://127.0.0.1:7860`). Deja abierta la ventana de Terminal
+mientras uses la app; para cerrarla, pulsa **Ctrl+C** en ella.
+
+## Flujo de trabajo recomendado
+1. Escribe la ruta del vídeo en **«rutas locales»** (mejor que arrastrarlo: no copia 4 GB).
+2. Elige un minuto con movimiento y pulsa **▶ Generar Preview (15s)**.
+3. Ajusta los controles y repite el preview hasta que te guste.
+4. Guarda los ajustes con **💾 Guardar perfil** (ej. «Boda 1994»).
+5. Pulsa **⚙ Procesar Vídeo(s) Completo(s)**. Al terminar llega un aviso de macOS.
+
+## Controles
+| Control | Qué hace | Valor inicial |
+|---|---|---|
+| denoise | Reducción de ruido de imagen (hqdn3d). Mucho = aspecto de cera | 4 |
+| contrast / brightness / saturation | Contraste, brillo y color (eq) | 1.05 / 0.01 / 1.15 |
+| sharpen | Enfoque (unsharp). 0 = desactivado | 0.6 |
+| ai_blend | Cuánto se mezcla la IA con la imagen clásica. 0 = sin IA (mucho más rápido) | 0.6 |
+| force_deint | Desentrelazar aunque el vídeo diga que es progresivo | no |
+| bitrate | Calidad/tamaño del vídeo final | 12M |
+| crop_bottom | Recorta la franja de ruido inferior típica de Hi8 (px) | 0 |
+| chroma_shift | Mueve el color a izquierda/derecha para alinearlo con la imagen | 0 |
+| Resolución de la IA | 540 = calidad · 360 = el doble de rápido | 540 |
+| Formato del vídeo final | H.264 (compatible) o HEVC (mitad de tamaño) | H.264 |
+| stabilize | Quita el temblor de cámara. 15 suave · 30 normal · 60 fuerte | 0 |
+| audio_denoise | Quita el soplido del audio (dB). 0 = audio original intacto | 0 |
+
+Opciones de procesado:
+- **Copiar al Mac antes de procesar**: los vídeos de discos externos se copian primero
+  al Mac (más fiable) y la copia se borra al terminar.
+- **⏹ Cancelar**: detiene el proceso y borra el archivo a medio hacer.
+
+## Tiempos orientativos (M3, cinta de 57 min)
+| Modo | Tiempo aprox. |
+|---|---|
+| IA a 540 | ~7,5 h |
+| IA a 360 | ~3,5 h |
+| Sin IA | mucho menos |
+
+Los resultados se guardan por defecto en `~/Desktop/Videos HI8/restaurados/`.
+
+## Archivos del proyecto
+| Archivo | Qué contiene |
+|---|---|
+| `hi8_app.py` | La interfaz web (Gradio) |
+| `hi8_engine.py` | El motor: análisis, filtros FFmpeg, IA y codificación |
+| `hi8_stabilizer.py` | La estabilización de imagen (OpenCV) |
+| `hi8_restore.py` | Versión de línea de comandos, solo FFmpeg (sin IA) |
+| `perfiles/` | Perfiles de ajustes guardados (archivos JSON) |
+| `tests/` | Tests automáticos (`uv run pytest`) |
+
+## Versión de línea de comandos (sin IA)
 ```bash
 uv run hi8_restore.py "ruta/al/video.mp4" --preview --start 10
 ```
