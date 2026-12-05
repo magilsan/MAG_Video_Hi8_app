@@ -42,6 +42,7 @@ class Params:
     crop_bottom: int = 0      # px (en el vídeo fuente) de ruido de cabezas a recortar abajo
     chroma_shift: int = 0     # desplazamiento horizontal del color (px de croma)
     ai_res: int = 540         # altura a la que trabaja la IA (540 calidad, 360 rápido)
+    codec: str = "h264"       # "h264" (compatible) o "hevc" (H.265, mitad de tamaño)
 
 
 # ---------- Análisis ----------
@@ -166,9 +167,13 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
                 "[0:v]format=yuv420p[r];[l][r]hstack=inputs=2[v]", "-map", "[v]"]
     else:
         cmd += ["-map", "0:v", "-pix_fmt", "yuv420p"]
-    cmd += ["-map", "1:a?", "-c:v", "h264_videotoolbox", "-b:v", p.bitrate,
-            "-maxrate", p.bitrate, "-bufsize", p.bitrate, "-profile:v", "high",
-            "-tag:v", "avc1", "-c:a", "copy", "-movflags", "+faststart", str(out)]
+    # El preview va siempre en H.264 para que cualquier navegador lo reproduzca
+    if p.codec == "hevc" and not side_by_side:
+        video = ["-c:v", "hevc_videotoolbox", "-profile:v", "main", "-tag:v", "hvc1"]
+    else:
+        video = ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-tag:v", "avc1"]
+    cmd += ["-map", "1:a?", *video, "-b:v", p.bitrate, "-maxrate", p.bitrate,
+            "-bufsize", p.bitrate, "-c:a", "copy", "-movflags", "+faststart", str(out)]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
 
 

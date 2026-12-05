@@ -42,10 +42,11 @@ def show_info(files, paths):
 
 
 def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
-                bitrate, crop_bottom, chroma_shift, ai_res):
+                bitrate, crop_bottom, chroma_shift, ai_res, codec):
     return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
                       force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
-                      int(chroma_shift), 360 if "360" in str(ai_res) else 540)
+                      int(chroma_shift), 360 if "360" in str(ai_res) else 540,
+                      "hevc" if "HEVC" in str(codec) else "h264")
 
 
 def fmt_eta(sec: float) -> str:
@@ -120,6 +121,8 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                 gr.Slider(-10, 10, 0, step=1, label="chroma_shift (mueve el color a izq./der.)"),
                 gr.Radio(["540 (calidad)", "360 (rápido)"], value="540 (calidad)",
                          label="Resolución de trabajo de la IA"),
+                gr.Radio(["H.264 (compatible)", "HEVC / H.265 (mitad de tamaño)"],
+                         value="H.264 (compatible)", label="Formato del vídeo final"),
             ]
     for c in (files, paths):
         c.change(show_info, [files, paths], info)
