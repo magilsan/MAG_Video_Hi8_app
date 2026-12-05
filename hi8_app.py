@@ -1,4 +1,5 @@
 """Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -11,6 +12,8 @@ import hi8_engine as eng
 DEFAULT_OUT = Path.home() / "Desktop" / "Videos HI8" / "restaurados"
 PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
 PREVIEW_SECONDS = 15
+COPY_DIR = Path.home() / ".cache" / "hi8" / "copias"
+FREE_MARGIN = 10 * 1024**3   # dejar siempre 10 GB libres en el Mac
 _enhancer = None
 STOP = threading.Event()
 
@@ -22,6 +25,30 @@ def notify(message: str) -> None:
                     'sound name "Glass"',
               '-e', 'end run']
     subprocess.run(["osascript", *script, message], check=False)
+
+
+def is_external(path: Path) -> bool:
+    """En macOS los discos externos (USB, tarjetas) se montan dentro de /Volumes."""
+    return path.resolve().parts[1:2] == ("Volumes",)
+
+
+def copy_local(src: Path, progress, label: str) -> Path:
+    """Copia el vídeo al disco interno por trozos, mostrando el avance."""
+    COPY_DIR.mkdir(parents=True, exist_ok=True)
+    size = src.stat().st_size
+    if shutil.disk_usage(COPY_DIR).free < size + FREE_MARGIN:
+        raise gr.Error(f"No hay espacio en el Mac para copiar {src.name}. "
+                       "Desmarca 'Copiar al Mac' o libera espacio.")
+    dst = COPY_DIR / src.name
+    done = 0
+    with open(src, "rb") as fin, open(dst, "wb") as fout:
+        while chunk := fin.read(16 * 1024 * 1024):  # trozos de 16 MB
+            if STOP.is_set():
+                raise eng.Cancelled()
+            fout.write(chunk)
+            done += len(chunk)
+            progress(0, desc=f"{label} Copiando {src.name} al Mac… {done * 100 // size}%")
+    return dst
 
 
 def get_enhancer():
@@ -84,7 +111,7 @@ def run_preview(files, paths, start, *controls, progress=gr.Progress()):
     return str(out)
 
 
-def run_full(files, paths, out_dir, *controls, progress=gr.Progress()):
+def run_full(files, paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     srcs = collect(files, paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
@@ -99,14 +126,20 @@ def run_full(files, paths, out_dir, *controls, progress=gr.Progress()):
         cb = lambda f, n, tot, eta, i=i, name=src.name: progress(
             (i + f) / len(srcs),
             desc=f"[{i + 1}/{len(srcs)}] {name}: {n}/{tot} frames · quedan {fmt_eta(eta)}")
+        work = src
         try:
-            eng.process(src, out, p, enh, progress=cb, stop=STOP)
+            if copy_external and is_external(src):
+                work = copy_local(src, progress, f"[{i + 1}/{len(srcs)}]")
+            eng.process(work, out, p, enh, progress=cb, stop=STOP)
         except eng.Cancelled:
             notify(f"Cancelado. {len(results)} vídeo(s) terminados.")
             return results, f"⏹ Cancelado. {len(results)} vídeo(s) terminados en {dest}"
         except Exception as e:
             notify(f"Error en {src.name}: {e}"[:200])
             raise
+        finally:
+            if work != src:  # borrar la copia temporal, pase lo que pase
+                work.unlink(missing_ok=True)
         results.append(str(out))
     notify(f"Terminado: {len(results)} vídeo(s) restaurados.")
     return results, f"✔ {len(results)} vídeo(s) guardados en {dest}"
@@ -151,11 +184,13 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
         out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
         btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
         btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
+    copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
+                                "discos externos (más fiable; la copia se borra al terminar)")
     status = gr.Markdown()
     results = gr.Files(label="Resultados")
 
     btn_prev.click(run_preview, [files, paths, start, *controls], preview)
-    btn_full.click(run_full, [files, paths, out_dir, *controls], [results, status])
+    btn_full.click(run_full, [files, paths, out_dir, copy_external, *controls], [results, status])
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
 
 if __name__ == "__main__":
