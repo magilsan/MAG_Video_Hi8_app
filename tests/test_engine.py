@@ -79,3 +79,26 @@ def test_cancelar_borra_el_archivo(video, tmp_path):
     with pytest.raises(eng.Cancelled):
         eng.process(video, out, eng.Params(ai_blend=0), stop=stop)
     assert not out.exists()
+
+
+# ---------- Fotogramas sueltos ----------
+@pytest.mark.parametrize("segundos, texto", [
+    (600, "00h10m00s"), (3725, "01h02m05s"), (90.5, "00h01m30.5s"),
+])
+def test_nombre_de_posicion(segundos, texto):
+    assert eng.position_label(segundos) == texto
+
+
+def test_guardar_fotograma_original_y_restaurado(video, tmp_path):
+    import cv2
+    original = eng.save_frame(video, 1, tmp_path)
+    restaurado = eng.save_frame(video, 1, tmp_path, eng.Params(ai_blend=0, auto_wb=0.5))
+    assert original.name == "prueba_00h00m01s.jpg"
+    assert restaurado.name == "prueba_00h00m01s_restaurado.jpg"
+    for f in (original, restaurado):
+        assert cv2.imread(str(f)).shape == (1080, 1440, 3)   # 4:3
+
+
+def test_fotograma_fuera_del_video_da_error(video, tmp_path):
+    with pytest.raises(ValueError):
+        eng.save_frame(video, 60, tmp_path)   # el vídeo de prueba dura 3 s

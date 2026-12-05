@@ -64,6 +64,12 @@ Opciones de procesado:
 
 Los resultados se guardan por defecto en `~/Desktop/Videos HI8/restaurados/`.
 
+## Guardar un fotograma
+En la sección **📸 Guardar un fotograma**: escribe la posición (`hh:mm:ss`), elige
+**Original (4:3)** o **Restaurado (ajustes actuales)** y pulsa el botón. Se guarda como JPG
+con el nombre de la cinta y la posición, por ejemplo `21-261123_115131_00h10m00s.jpg`,
+en `~/Desktop/Videos HI8/fotogramas/` (o la carpeta que indiques).
+
 ## Archivos del proyecto
 | Archivo | Qué contiene |
 |---|---|

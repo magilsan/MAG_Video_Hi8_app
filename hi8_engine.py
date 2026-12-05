@@ -313,6 +313,43 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     return Path(out)
 
 
+# ---------- Fotogramas sueltos ----------
+def position_label(seconds: float) -> str:
+    """600 -> '00h10m00s' (sin ':' porque macOS no los admite en nombres de archivo)."""
+    h, rest = divmod(seconds, 3600)
+    m, sec = divmod(rest, 60)
+    sec_txt = f"{int(sec):02d}" if sec == int(sec) else f"{sec:04.1f}"
+    return f"{int(h):02d}h{int(m):02d}m{sec_txt}s"
+
+
+def save_frame(src, seconds: float, out_dir, p: Params | None = None, enhancer=None) -> Path:
+    """Guarda el fotograma de la posición 'seconds' como JPG en 'out_dir'.
+    Sin 'p' se guarda el original (solo corregido a 4:3); con 'p', restaurado con esos ajustes
+    (sin estabilización: necesita los frames vecinos)."""
+    info = probe(src)
+    if p is None:
+        chain = ",".join([*geometry_filters(info, Params()),
+                          f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1"])
+    else:
+        chain = phase1_chain(info, p)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(seconds), "-i", str(src),
+                          "-frames:v", "1", "-vf", chain, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True).stdout
+    if len(raw) < FRAME_BYTES:
+        raise ValueError(f"No hay imagen en {position_label(seconds)} (¿pasa del final del vídeo?)")
+    frame = np.frombuffer(raw[:FRAME_BYTES], np.uint8).reshape(OUT_H, OUT_W, 3)
+    if p is not None and p.auto_wb > 0:
+        frame = color.AutoWhiteBalance(p.auto_wb)(frame)
+    if p is not None and enhancer is not None and p.ai_blend > 0:
+        frame = enhancer(frame, p.ai_blend, p.ai_res)
+    suffix = "" if p is None else "_restaurado"
+    out = Path(out_dir) / f"{Path(src).stem}_{position_label(seconds)}{suffix}.jpg"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # OpenCV guarda en orden BGR (azul, verde, rojo); nuestros frames son RGB
+    cv2.imwrite(str(out), cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 95])
+    return out
+
+
 def parse_time(s: str) -> float:
     """'00:01:00' / '1:30' (min:seg) / '10' (minutos) -> segundos."""
     parts = [float(x) for x in str(s).strip().split(":")]

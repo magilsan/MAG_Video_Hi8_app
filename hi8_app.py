@@ -13,6 +13,7 @@ import hi8_engine as eng
 import hi8_suggest
 
 DEFAULT_OUT = Path.home() / "Desktop" / "Videos HI8" / "restaurados"
+FRAMES_DIR = Path.home() / "Desktop" / "Videos HI8" / "fotogramas"
 PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
 PREVIEW_SECONDS = 15
 COPY_DIR = Path.home() / ".cache" / "hi8" / "copias"
@@ -140,6 +141,21 @@ def run_suggest(files, paths, progress=gr.Progress()):
     return [*updates, texto]
 
 
+def run_save_frame(files, paths, position, version, frames_dir, *controls):
+    srcs = collect(files, paths)
+    if not srcs:
+        raise gr.Error("Selecciona al menos un vídeo")
+    restored = "Restaurado" in str(version)
+    p = make_params(*controls) if restored else None
+    enh = get_enhancer() if restored and p.ai_blend > 0 else None
+    try:
+        out = eng.save_frame(srcs[0], eng.parse_time(position),
+                             Path(frames_dir or FRAMES_DIR).expanduser(), p, enh)
+    except ValueError as e:
+        raise gr.Error(str(e))
+    return str(out), f"✔ Guardado: `{out}`"
+
+
 def run_preview(files, paths, start, *controls, progress=gr.Progress()):
     srcs = collect(files, paths)
     if not srcs:
@@ -255,11 +271,24 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
     status = gr.Markdown()
     results = gr.Files(label="Resultados")
 
+    gr.Markdown("### 📸 Guardar un fotograma")
+    with gr.Row():
+        frame_pos = gr.Textbox("00:01:00", label="Posición en la cinta (hh:mm:ss)", scale=1)
+        frame_version = gr.Radio(["Original (4:3)", "Restaurado (ajustes actuales)"],
+                                 value="Original (4:3)", label="Versión", scale=1)
+        frames_dir = gr.Textbox(str(FRAMES_DIR), label="Carpeta de fotogramas", scale=2)
+        btn_frame = gr.Button("📸 Guardar fotograma", scale=1)
+    frame_status = gr.Markdown()
+    frame_img = gr.Image(label="Fotograma guardado", type="filepath", interactive=False)
+
     btn_prev.click(run_preview, [files, paths, start, *controls], preview)
     btn_full.click(run_full, [files, paths, out_dir, copy_external, *controls], [results, status])
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
+    btn_frame.click(run_save_frame, [files, paths, frame_pos, frame_version, frames_dir, *controls],
+                    [frame_img, frame_status])
 
 if __name__ == "__main__":
     DEFAULT_OUT.mkdir(parents=True, exist_ok=True)
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
-    app.queue().launch(inbrowser=True, allowed_paths=[str(DEFAULT_OUT), str(PREVIEW_DIR)])
+    app.queue().launch(inbrowser=True,
+                       allowed_paths=[str(DEFAULT_OUT), str(PREVIEW_DIR), str(FRAMES_DIR)])
