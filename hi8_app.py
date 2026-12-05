@@ -19,7 +19,8 @@ FREE_MARGIN = 10 * 1024**3   # dejar siempre 10 GB libres en el Mac
 PROFILES_DIR = Path(__file__).parent / "perfiles"
 # Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
 CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
-                 "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec"]
+                 "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
+                 "stabilize", "audio_denoise"]
 _enhancer = None
 STOP = threading.Event()
 
@@ -110,11 +111,12 @@ def show_info(files, paths):
 
 
 def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
-                bitrate, crop_bottom, chroma_shift, ai_res, codec):
+                bitrate, crop_bottom, chroma_shift, ai_res, codec, stabilize, audio_denoise):
     return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
                       force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
                       int(chroma_shift), 360 if "360" in str(ai_res) else 540,
-                      "hevc" if "HEVC" in str(codec) else "h264")
+                      "hevc" if "HEVC" in str(codec) else "h264", int(stabilize),
+                      float(audio_denoise))
 
 
 def fmt_eta(sec: float) -> str:
@@ -135,8 +137,8 @@ def run_preview(files, paths, start, *controls, progress=gr.Progress()):
     enh = get_enhancer() if p.ai_blend > 0 else None
     try:
         eng.process(srcs[0], out, p, enh, start=t, dur=PREVIEW_SECONDS, side_by_side=True,
-                    stop=STOP, progress=lambda f, n, tot, eta: progress(
-                        f, desc=f"Preview {n}/{tot} frames · quedan {fmt_eta(eta)}"))
+                    stop=STOP, progress=lambda f, n, tot, eta, phase: progress(
+                        f, desc=f"Preview · {phase} {n}/{tot} frames · quedan {fmt_eta(eta)}"))
     except eng.Cancelled:
         raise gr.Error("Preview cancelado")
     return str(out)
@@ -154,9 +156,9 @@ def run_full(files, paths, out_dir, copy_external, *controls, progress=gr.Progre
     results = []
     for i, src in enumerate(srcs):
         out = dest / f"{src.stem}_restaurado.mp4"
-        cb = lambda f, n, tot, eta, i=i, name=src.name: progress(
+        cb = lambda f, n, tot, eta, phase, i=i, name=src.name: progress(
             (i + f) / len(srcs),
-            desc=f"[{i + 1}/{len(srcs)}] {name}: {n}/{tot} frames · quedan {fmt_eta(eta)}")
+            desc=f"[{i + 1}/{len(srcs)}] {name} · {phase}: {n}/{tot} frames · quedan {fmt_eta(eta)}")
         work = src
         try:
             if copy_external and is_external(src):
@@ -202,6 +204,10 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                          label="Resolución de trabajo de la IA"),
                 gr.Radio(["H.264 (compatible)", "HEVC / H.265 (mitad de tamaño)"],
                          value="H.264 (compatible)", label="Formato del vídeo final"),
+                gr.Slider(0, 60, 0, step=5,
+                          label="stabilize: quitar temblor (0 = no · 15 suave · 30 normal · 60 fuerte)"),
+                gr.Slider(0, 30, 0, step=1,
+                          label="audio_denoise: quitar soplido en dB (0 = audio original intacto)"),
             ]
     with gr.Row():
         profile = gr.Dropdown(list_profiles(), label="Perfil de ajustes (cargar)", scale=2)

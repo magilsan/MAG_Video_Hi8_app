@@ -19,6 +19,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+import hi8_stabilizer as stab
+
 INTERLACED = {"tt", "bb", "tb", "bt"}
 MODEL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/"
              "v0.2.5.0/realesr-general-x4v3.pth")
@@ -43,6 +45,8 @@ class Params:
     chroma_shift: int = 0     # desplazamiento horizontal del color (px de croma)
     ai_res: int = 540         # altura a la que trabaja la IA (540 calidad, 360 rápido)
     codec: str = "h264"       # "h264" (compatible) o "hevc" (H.265, mitad de tamaño)
+    stabilize: int = 0        # radio de suavizado en frames (0 = sin estabilizar)
+    audio_denoise: float = 0  # dB de reducción del soplido (0 = audio original copiado)
 
 
 # ---------- Análisis ----------
@@ -75,12 +79,18 @@ def info_markdown(path) -> str:
 
 
 # ---------- Fase 1: FFmpeg ----------
-def phase1_chain(info: dict, p: Params) -> str:
+def geometry_filters(info: dict, p: Params) -> list[str]:
+    """Filtros que cambian la forma de la imagen (los comparten la fase 1 y el análisis)."""
     f = []
     if info["interlaced"] or p.force_deint:
         f.append("bwdif=mode=send_frame:parity=auto:deint=all")
     if p.crop_bottom > 0:
         f.append(f"crop=iw:ih-{p.crop_bottom}:0:0")
+    return f
+
+
+def phase1_chain(info: dict, p: Params) -> str:
+    f = geometry_filters(info, p)
     if p.chroma_shift:
         c = p.chroma_shift
         f.append(f"chromashift=cbh={c}:crh={c}:edge=smear")
@@ -172,8 +182,12 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
         video = ["-c:v", "hevc_videotoolbox", "-profile:v", "main", "-tag:v", "hvc1"]
     else:
         video = ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-tag:v", "avc1"]
+    if p.audio_denoise > 0:  # quitar soplido obliga a recomprimir el audio
+        audio = ["-af", f"afftdn=nr={p.audio_denoise}:nf=-40:tn=1", "-c:a", "aac", "-b:a", "192k"]
+    else:
+        audio = ["-c:a", "copy"]
     cmd += ["-map", "1:a?", *video, "-b:v", p.bitrate, "-maxrate", p.bitrate,
-            "-bufsize", p.bitrate, "-c:a", "copy", "-movflags", "+faststart", str(out)]
+            "-bufsize", p.bitrate, *audio, "-movflags", "+faststart", str(out)]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
 
 
@@ -181,14 +195,49 @@ class Cancelled(Exception):
     pass
 
 
+def analyze_stabilization(src, info, p: Params, start, dur, total, progress, stop):
+    """Pasada 1 de la estabilización: mide el temblor y devuelve una matriz por frame."""
+    chain = ",".join([*geometry_filters(info, p),
+                      f"scale={stab.ANALYSIS_W}:{stab.ANALYSIS_H}", "format=gray"])
+    cmd = ["ffmpeg", "-v", "error"]
+    if start is not None:
+        cmd += ["-ss", str(start)]
+    cmd += ["-i", str(src)]
+    if dur is not None:
+        cmd += ["-t", str(dur)]
+    cmd += ["-vf", chain, "-f", "rawvideo", "-pix_fmt", "gray", "-"]
+    size = stab.ANALYSIS_W * stab.ANALYSIS_H
+    reader = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    motions, prev, t0 = [(0.0, 0.0, 0.0)], None, time.time()
+    try:
+        while len(buf := reader.stdout.read(size)) == size:
+            if stop.is_set():
+                raise Cancelled()
+            cur = np.frombuffer(buf, np.uint8).reshape(stab.ANALYSIS_H, stab.ANALYSIS_W)
+            if prev is not None:
+                motions.append(stab.frame_motion(prev, cur))
+            prev = cur
+            n = len(motions)
+            if progress and n % 25 == 0:
+                rate = n / (time.time() - t0)
+                progress(min(n / total, 1.0), n, total, max(0, total - n) / rate,
+                         "Analizando el movimiento")
+    finally:
+        reader.kill()
+        reader.wait()
+    return stab.warp_matrices(stab.corrections(motions, p.stabilize), OUT_W, OUT_H)
+
+
 def process(src, out, p: Params, enhancer=None, start=None, dur=None,
             side_by_side=False, progress=None, stop: threading.Event | None = None) -> Path:
     """Lectura, IA y escritura en hilos paralelos.
-    progress(fracción, frames_hechos, frames_totales, segundos_restantes) cada 10 frames."""
+    progress(fracción, frames_hechos, frames_totales, segundos_restantes, fase)."""
     info = probe(src)
     total = max(1, int((dur or info["duration"] - (start or 0)) * info["fps"]))
     use_ai = enhancer is not None and p.ai_blend > 0
     stop = stop or threading.Event()
+    mats = (analyze_stabilization(src, info, p, start, dur, total, progress, stop)
+            if p.stabilize > 0 else None)
     q_in, q_out = queue.Queue(maxsize=8), queue.Queue(maxsize=8)
     write_failed = threading.Event()
 
@@ -223,14 +272,19 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
             while (buf := q_in.get()) is not None:
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
-                if use_ai:
+                if use_ai or mats is not None:
                     frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
-                    buf = enhancer(frame, p.ai_blend, p.ai_res).tobytes()
+                    if mats is not None:  # estabilizar antes de la IA
+                        frame = stab.warp(frame, mats[min(n, len(mats) - 1)])
+                    if use_ai:
+                        frame = enhancer(frame, p.ai_blend, p.ai_res)
+                    buf = frame.tobytes()
                 q_out.put(buf)
                 n += 1
                 if progress and n % 10 == 0:
                     rate = n / (time.time() - t0)
-                    progress(min(n / total, 1.0), n, total, max(0, total - n) / rate)
+                    progress(min(n / total, 1.0), n, total, max(0, total - n) / rate,
+                             "Restaurando")
             cancelled = stop.is_set() and not write_failed.is_set()
         finally:
             stop.set()

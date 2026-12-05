@@ -10,5 +10,7 @@
   "crop_bottom": 0,
   "chroma_shift": 0,
   "ai_res": "540 (calidad)",
-  "codec": "H.264 (compatible)"
+  "codec": "H.264 (compatible)",
+  "stabilize": 0,
+  "audio_denoise": 0
 }
