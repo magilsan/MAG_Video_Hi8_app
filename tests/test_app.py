@@ -52,3 +52,9 @@ def test_disco_externo():
 @pytest.mark.parametrize("segundos, texto", [(75, "1 min 15s"), (3 * 3600 + 5 * 60, "3h 05min")])
 def test_formato_tiempo_restante(segundos, texto):
     assert app.fmt_eta(segundos) == texto
+
+
+def test_cada_control_de_la_interfaz_tiene_su_nombre():
+    """La lista de controles de la página debe seguir el orden de CONTROL_NAMES:
+    si no, un perfil cargaría cada valor en el control equivocado."""
+    assert [c.label.split("(")[-1].split(")")[0].split(",")[0] for c in app.controls] == app.CONTROL_NAMES
