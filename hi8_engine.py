@@ -1,0 +1,260 @@
+"""Motor de restauración Hi8: FFmpeg (fase 1) + Real-ESRGAN en MPS (fase 2).
+
+Flujo en memoria:  ffmpeg (decodifica + filtros) --rgb24 pipe--> PyTorch/MPS
+                   --rgb24 pipe--> ffmpeg (h264_videotoolbox + audio copiado)
+"""
+import json
+import queue
+import subprocess
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+INTERLACED = {"tt", "bb", "tb", "bt"}
+MODEL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/"
+             "v0.2.5.0/realesr-general-x4v3.pth")
+MODEL_PATH = Path.home() / ".cache" / "hi8" / "realesr-general-x4v3.pth"
+
+OUT_H = 1080
+OUT_W = OUT_H * 4 // 3          # 1440x1080, 4:3 con píxeles cuadrados
+FRAME_BYTES = OUT_W * OUT_H * 3
+
+
+@dataclass
+class Params:
+    denoise: float = 4.0
+    contrast: float = 1.05
+    brightness: float = 0.01
+    saturation: float = 1.15
+    sharpen: float = 0.6
+    ai_blend: float = 0.6
+    force_deint: bool = False
+    bitrate: str = "12M"
+    crop_bottom: int = 0      # px (en el vídeo fuente) de ruido de cabezas a recortar abajo
+    chroma_shift: int = 0     # desplazamiento horizontal del color (px de croma)
+    ai_res: int = 540         # altura a la que trabaja la IA (540 calidad, 360 rápido)
+
+
+# ---------- Análisis ----------
+def probe(path) -> dict:
+    cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
+           "-show_entries", "stream=width,height,field_order,sample_aspect_ratio,"
+           "display_aspect_ratio,r_frame_rate:format=duration",
+           "-of", "json", str(path)]
+    data = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
+    s = data["streams"][0]
+    fps = Fraction(s.get("r_frame_rate", "25/1"))
+    return {
+        "width": s["width"], "height": s["height"],
+        "field_order": s.get("field_order", "unknown"),
+        "interlaced": s.get("field_order") in INTERLACED,
+        "sar": s.get("sample_aspect_ratio", "N/A"),
+        "dar": s.get("display_aspect_ratio", "N/A"),
+        "fps": float(fps), "fps_str": f"{fps.numerator}/{fps.denominator}",
+        "duration": float(data["format"].get("duration", 0)),
+    }
+
+
+def info_markdown(path) -> str:
+    i = probe(path)
+    return (f"**{Path(path).name}**  \n"
+            f"Resolución: {i['width']}x{i['height']} · "
+            f"Entrelazado: {'SÍ' if i['interlaced'] else 'no'} ({i['field_order']}) · "
+            f"SAR/DAR: {i['sar']} / {i['dar']} · "
+            f"{i['fps']:.3f} fps · {i['duration'] / 60:.1f} min")
+
+
+# ---------- Fase 1: FFmpeg ----------
+def phase1_chain(info: dict, p: Params) -> str:
+    f = []
+    if info["interlaced"] or p.force_deint:
+        f.append("bwdif=mode=send_frame:parity=auto:deint=all")
+    if p.crop_bottom > 0:
+        f.append(f"crop=iw:ih-{p.crop_bottom}:0:0")
+    if p.chroma_shift:
+        c = p.chroma_shift
+        f.append(f"chromashift=cbh={c}:crh={c}:edge=smear")
+    if p.denoise > 0:
+        d = p.denoise
+        f.append(f"hqdn3d={d}:{d * 0.75:.2f}:{d * 1.5:.2f}:{d * 1.125:.2f}")
+    f.append(f"eq=contrast={p.contrast}:brightness={p.brightness}:saturation={p.saturation}")
+    if p.sharpen > 0:
+        f.append(f"unsharp=5:5:{p.sharpen}:5:5:0")
+    f.append(f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1")
+    return ",".join(f)
+
+
+# ---------- Fase 2: IA (Real-ESRGAN realesr-general-x4v3 = SRVGGNetCompact) ----------
+class SRVGGNetCompact(nn.Module):
+    def __init__(self, num_feat=64, num_conv=32, upscale=4):
+        super().__init__()
+        self.upscale = upscale
+        body = [nn.Conv2d(3, num_feat, 3, 1, 1), nn.PReLU(num_feat)]
+        for _ in range(num_conv):
+            body += [nn.Conv2d(num_feat, num_feat, 3, 1, 1), nn.PReLU(num_feat)]
+        body.append(nn.Conv2d(num_feat, 3 * upscale * upscale, 3, 1, 1))
+        self.body = nn.ModuleList(body)
+        self.upsampler = nn.PixelShuffle(upscale)
+
+    def forward(self, x):
+        out = x
+        for layer in self.body:
+            out = layer(out)
+        return self.upsampler(out) + F.interpolate(x, scale_factor=self.upscale, mode="nearest")
+
+
+class AIEnhancer:
+    def __init__(self):
+        self.device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+        self.dtype = torch.float16 if self.device.type == "mps" else torch.float32
+        if not MODEL_PATH.exists():
+            MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
+            # curl del sistema: el Python de python.org no trae certificados SSL
+            subprocess.run(["curl", "-fL", "-o", str(MODEL_PATH), MODEL_URL], check=True)
+        sd = torch.load(MODEL_PATH, map_location="cpu", weights_only=True)
+        sd = sd.get("params_ema", sd.get("params", sd))
+        net = SRVGGNetCompact()
+        net.load_state_dict(sd)
+        self.net = net.eval().to(self.device, self.dtype)
+
+    @torch.inference_mode()
+    def __call__(self, frame: np.ndarray, blend: float, in_h: int = 540) -> np.ndarray:
+        small = cv2.resize(frame, (in_h * 4 // 3, in_h), interpolation=cv2.INTER_AREA)
+        x = torch.from_numpy(small).to(self.device).permute(2, 0, 1)[None].to(self.dtype) / 255
+        y = self.net(x).clamp_(0, 1)
+        if y.shape[-2] % OUT_H == 0:
+            y = F.interpolate(y, size=(OUT_H, OUT_W), mode="area")
+        else:
+            y = F.interpolate(y, size=(OUT_H, OUT_W), mode="bilinear", antialias=True)
+        ai = (y[0].permute(1, 2, 0) * 255).round().to(torch.uint8).cpu().numpy()
+        return cv2.addWeighted(ai, blend, frame, 1 - blend, 0)
+
+
+# ---------- Pipes ----------
+def _reader(src, chain, start, dur, log):
+    cmd = ["ffmpeg", "-v", "error"]
+    if start is not None:
+        cmd += ["-ss", str(start)]
+    cmd += ["-i", str(src)]
+    if dur is not None:
+        cmd += ["-t", str(dur)]
+    cmd += ["-vf", chain, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, bufsize=FRAME_BYTES)
+
+
+def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
+    cmd = ["ffmpeg", "-v", "error", "-y",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}",
+           "-r", fps_str, "-i", "-"]
+    if start is not None:
+        cmd += ["-ss", str(start)]
+    if dur is not None:
+        cmd += ["-t", str(dur)]
+    cmd += ["-i", str(src)]
+    if side_by_side:  # izquierda: original solo corregido a 4:3 · derecha: restaurado
+        cmd += ["-filter_complex",
+                f"[1:v]{f'crop=iw:ih-{p.crop_bottom}:0:0,' if p.crop_bottom > 0 else ''}scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p[l];"
+                "[0:v]format=yuv420p[r];[l][r]hstack=inputs=2[v]", "-map", "[v]"]
+    else:
+        cmd += ["-map", "0:v", "-pix_fmt", "yuv420p"]
+    cmd += ["-map", "1:a?", "-c:v", "h264_videotoolbox", "-b:v", p.bitrate,
+            "-maxrate", p.bitrate, "-bufsize", p.bitrate, "-profile:v", "high",
+            "-tag:v", "avc1", "-c:a", "copy", "-shortest", "-movflags", "+faststart", str(out)]
+    return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
+
+
+class Cancelled(Exception):
+    pass
+
+
+def process(src, out, p: Params, enhancer=None, start=None, dur=None,
+            side_by_side=False, progress=None, stop: threading.Event | None = None) -> Path:
+    """Lectura, IA y escritura en hilos paralelos.
+    progress(fracción, frames_hechos, frames_totales, segundos_restantes) cada 10 frames."""
+    info = probe(src)
+    total = max(1, int((dur or info["duration"] - (start or 0)) * info["fps"]))
+    use_ai = enhancer is not None and p.ai_blend > 0
+    stop = stop or threading.Event()
+    q_in, q_out = queue.Queue(maxsize=8), queue.Queue(maxsize=8)
+    write_failed = threading.Event()
+
+    with tempfile.TemporaryFile("w+") as rlog, tempfile.TemporaryFile("w+") as wlog:
+        reader = _reader(src, phase1_chain(info, p), start, dur, rlog)
+        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog)
+
+        def read_loop():
+            while not stop.is_set():
+                buf = reader.stdout.read(FRAME_BYTES)
+                if len(buf) < FRAME_BYTES:
+                    break
+                q_in.put(buf)
+            q_in.put(None)
+
+        def write_loop():
+            while (buf := q_out.get()) is not None:
+                if write_failed.is_set():
+                    continue
+                try:
+                    writer.stdin.write(buf)
+                except BrokenPipeError:
+                    write_failed.set()
+                    stop.set()
+
+        threads = [threading.Thread(target=read_loop, daemon=True),
+                   threading.Thread(target=write_loop, daemon=True)]
+        for t in threads:
+            t.start()
+        n, t0, cancelled = 0, time.time(), False
+        try:
+            while (buf := q_in.get()) is not None:
+                if stop.is_set():
+                    continue  # vaciar la cola para que el lector termine
+                if use_ai:
+                    frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
+                    buf = enhancer(frame, p.ai_blend, p.ai_res).tobytes()
+                q_out.put(buf)
+                n += 1
+                if progress and n % 10 == 0:
+                    rate = n / (time.time() - t0)
+                    progress(min(n / total, 1.0), n, total, max(0, total - n) / rate)
+            cancelled = stop.is_set() and not write_failed.is_set()
+        finally:
+            stop.set()
+            q_out.put(None)
+            threads[1].join()
+            if reader.poll() is None:
+                reader.kill()
+            reader.wait()
+            threads[0].join(timeout=5)
+            try:
+                writer.stdin.close()
+            except BrokenPipeError:
+                pass
+            rc = writer.wait()
+        if cancelled:
+            Path(out).unlink(missing_ok=True)
+            raise Cancelled()
+        if write_failed.is_set() or rc != 0 or n == 0:
+            rlog.seek(0), wlog.seek(0)
+            raise RuntimeError(f"FFmpeg falló ({n} frames):\n{rlog.read()[-800:]}\n{wlog.read()[-800:]}")
+    return Path(out)
+
+
+def parse_time(s: str) -> float:
+    """'00:01:00' / '1:30' (min:seg) / '10' (minutos) -> segundos."""
+    parts = [float(x) for x in str(s).strip().split(":")]
+    if len(parts) == 1:
+        return parts[0] * 60
+    secs = 0.0
+    for x in parts:
+        secs = secs * 60 + x
+    return secs

@@ -1,0 +1,39 @@
+# ── Python ──────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Entorno virtual: uv lo regenera con `uv sync` a partir de uv.lock
+.venv/
+
+# ── macOS ───────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# ── Visual Studio Code ─────────────────────────────────
+# Se ignora la carpeta salvo la configuración que conviene compartir
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.code-workspace
+
+# ── Vídeos y archivos pesados (nunca al repositorio) ───
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.pth
+*.jpg
+*.png
+restaurados/
+
+# ── Gradio ──────────────────────────────────────────────
+.gradio/
+flagged/

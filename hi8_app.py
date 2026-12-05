@@ -1,0 +1,146 @@
+"""Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
+import tempfile
+import threading
+from pathlib import Path
+
+import gradio as gr
+
+import hi8_engine as eng
+
+DEFAULT_OUT = Path.home() / "Desktop" / "Videos HI8" / "restaurados"
+PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
+PREVIEW_SECONDS = 15
+_enhancer = None
+STOP = threading.Event()
+
+
+def get_enhancer():
+    global _enhancer
+    if _enhancer is None:
+        _enhancer = eng.AIEnhancer()
+    return _enhancer
+
+
+def collect(files, paths) -> list[Path]:
+    out = [Path(f) for f in (files or [])]
+    for line in (paths or "").splitlines():
+        line = line.strip().strip("'\"")
+        if line:
+            out.append(Path(line).expanduser())
+    missing = [str(p) for p in out if not p.exists()]
+    if missing:
+        raise gr.Error("No existe: " + ", ".join(missing))
+    return out
+
+
+def show_info(files, paths):
+    try:
+        srcs = collect(files, paths)
+    except gr.Error as e:
+        return str(e)
+    return "\n\n".join(eng.info_markdown(s) for s in srcs) or "_Sin vídeos seleccionados_"
+
+
+def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
+                bitrate, crop_bottom, chroma_shift, ai_res):
+    return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
+                      force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
+                      int(chroma_shift), 360 if "360" in str(ai_res) else 540)
+
+
+def fmt_eta(sec: float) -> str:
+    h, m = divmod(int(sec) // 60, 60)
+    return f"{h}h {m:02d}min" if h else f"{m} min {int(sec) % 60:02d}s"
+
+
+def run_preview(files, paths, start, *controls, progress=gr.Progress()):
+    srcs = collect(files, paths)
+    if not srcs:
+        raise gr.Error("Selecciona al menos un vídeo")
+    p = make_params(*controls)
+    t = eng.parse_time(start)
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    out = PREVIEW_DIR / f"{srcs[0].stem}_preview_{int(t)}s.mp4"
+    STOP.clear()
+    progress(0, desc="Cargando modelo IA…" if p.ai_blend > 0 else "Procesando…")
+    enh = get_enhancer() if p.ai_blend > 0 else None
+    try:
+        eng.process(srcs[0], out, p, enh, start=t, dur=PREVIEW_SECONDS, side_by_side=True,
+                    stop=STOP, progress=lambda f, n, tot, eta: progress(
+                        f, desc=f"Preview {n}/{tot} frames · quedan {fmt_eta(eta)}"))
+    except eng.Cancelled:
+        raise gr.Error("Preview cancelado")
+    return str(out)
+
+
+def run_full(files, paths, out_dir, *controls, progress=gr.Progress()):
+    srcs = collect(files, paths)
+    if not srcs:
+        raise gr.Error("Selecciona al menos un vídeo")
+    p = make_params(*controls)
+    dest = Path(out_dir or DEFAULT_OUT).expanduser()
+    dest.mkdir(parents=True, exist_ok=True)
+    STOP.clear()
+    enh = get_enhancer() if p.ai_blend > 0 else None
+    results = []
+    for i, src in enumerate(srcs):
+        out = dest / f"{src.stem}_restaurado.mp4"
+        cb = lambda f, n, tot, eta, i=i, name=src.name: progress(
+            (i + f) / len(srcs),
+            desc=f"[{i + 1}/{len(srcs)}] {name}: {n}/{tot} frames · quedan {fmt_eta(eta)}")
+        try:
+            eng.process(src, out, p, enh, progress=cb, stop=STOP)
+        except eng.Cancelled:
+            return results, f"⏹ Cancelado. {len(results)} vídeo(s) terminados en {dest}"
+        results.append(str(out))
+    return results, f"✔ {len(results)} vídeo(s) guardados en {dest}"
+
+
+with gr.Blocks(title="MAG-Restauración Hi8") as app:
+    gr.Markdown("# 📼 MAG-Restauración Hi8 · FFmpeg + IA (Apple Silicon)")
+    with gr.Row():
+        with gr.Column(scale=1):
+            files = gr.File(label="Vídeos MP4 (arrastra uno o varios)", file_count="multiple",
+                            file_types=[".mp4"], type="filepath")
+            paths = gr.Textbox(label="…o rutas locales (una por línea, evita copiar archivos grandes)",
+                               lines=2, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
+            info = gr.Markdown("_Sin vídeos seleccionados_")
+        with gr.Column(scale=1):
+            controls = [
+                gr.Slider(0, 12, 4.0, step=0.5, label="denoise (hqdn3d)"),
+                gr.Slider(0.8, 1.5, 1.05, step=0.01, label="contrast"),
+                gr.Slider(-0.2, 0.2, 0.01, step=0.01, label="brightness"),
+                gr.Slider(0.5, 1.8, 1.15, step=0.01, label="saturation"),
+                gr.Slider(0.0, 2.0, 0.6, step=0.1, label="sharpen (0 = off)"),
+                gr.Slider(0.0, 1.0, 0.6, step=0.05, label="ai_blend (0 = sin IA)"),
+                gr.Checkbox(False, label="force_deint (bwdif)"),
+                gr.Dropdown(["8M", "12M", "18M", "25M"], value="12M", allow_custom_value=True,
+                            label="bitrate"),
+                gr.Slider(0, 40, 0, step=2, label="crop_bottom (px de ruido inferior a recortar)"),
+                gr.Slider(-10, 10, 0, step=1, label="chroma_shift (mueve el color a izq./der.)"),
+                gr.Radio(["540 (calidad)", "360 (rápido)"], value="540 (calidad)",
+                         label="Resolución de trabajo de la IA"),
+            ]
+    for c in (files, paths):
+        c.change(show_info, [files, paths], info)
+
+    with gr.Row():
+        start = gr.Textbox("00:01:00", label="Inicio del preview (hh:mm:ss)", scale=1)
+        btn_prev = gr.Button("▶ Generar Preview (15s)", variant="secondary", scale=1)
+    preview = gr.Video(label="Antes (izquierda) vs después (derecha)")
+
+    with gr.Row():
+        out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
+        btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
+        btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
+    status = gr.Markdown()
+    results = gr.Files(label="Resultados")
+
+    btn_prev.click(run_preview, [files, paths, start, *controls], preview)
+    btn_full.click(run_full, [files, paths, out_dir, *controls], [results, status])
+    btn_stop.click(lambda: STOP.set(), None, None, queue=False)
+
+if __name__ == "__main__":
+    DEFAULT_OUT.mkdir(parents=True, exist_ok=True)
+    PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    app.queue().launch(inbrowser=True, allowed_paths=[str(DEFAULT_OUT), str(PREVIEW_DIR)])
