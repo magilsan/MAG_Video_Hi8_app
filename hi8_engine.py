@@ -26,6 +26,9 @@ INTERLACED = {"tt", "bb", "tb", "bt"}
 MODEL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/"
              "v0.2.5.0/realesr-general-x4v3.pth")
 MODEL_PATH = Path.home() / ".cache" / "hi8" / "realesr-general-x4v3.pth"
+LOUDNESS_CACHE = Path.home() / ".cache" / "hi8" / "volumen.json"
+TARGET_LUFS = -16.0             # volumen objetivo: habitual en vídeo doméstico y streaming
+MAX_GAIN_DB = 15.0              # nunca subir/bajar más de esto
 
 OUT_H = 1080
 OUT_W = OUT_H * 4 // 3          # 1440x1080, 4:3 con píxeles cuadrados
@@ -49,6 +52,7 @@ class Params:
     stabilize: int = 0        # radio de suavizado en frames (0 = sin estabilizar)
     audio_denoise: float = 0  # dB de reducción del soplido (0 = audio original copiado)
     auto_wb: float = 0        # balance de blancos automático (0 = no, 1 = corrección completa)
+    normalize_audio: bool = False  # igualar el volumen de todas las cintas a TARGET_LUFS
 
 
 # ---------- Análisis ----------
@@ -78,6 +82,51 @@ def info_markdown(path) -> str:
             f"Entrelazado: {'SÍ' if i['interlaced'] else 'no'} ({i['field_order']}) · "
             f"SAR/DAR: {i['sar']} / {i['dar']} · "
             f"{i['fps']:.3f} fps · {i['duration'] / 60:.1f} min")
+
+
+# ---------- Volumen ----------
+def measure_loudness(src) -> float | None:
+    """Volumen percibido de toda la cinta en LUFS (None si no hay audio o es silencio).
+    Se guarda en una caché (ruta + tamaño + fecha del archivo) para no medir dos veces."""
+    st = Path(src).stat()
+    key = f"{Path(src).resolve()}|{st.st_size}|{int(st.st_mtime)}"
+    cache = json.loads(LOUDNESS_CACHE.read_text()) if LOUDNESS_CACHE.exists() else {}
+    if key in cache:
+        return cache[key]
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(src), "-vn",
+                          "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    summary = log[log.rfind("Summary:"):]          # el resumen final de ebur128
+    lufs = None
+    for line in summary.splitlines():
+        if line.strip().startswith("I:"):
+            value = line.split()[1]
+            lufs = None if "inf" in value else float(value)
+            break
+    cache[key] = lufs
+    LOUDNESS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    LOUDNESS_CACHE.write_text(json.dumps(cache, indent=1))
+    return lufs
+
+
+def loudness_gain(lufs: float | None) -> float:
+    """Decibelios a subir (+) o bajar (-) para llegar a TARGET_LUFS."""
+    if lufs is None:
+        return 0.0
+    return float(max(-MAX_GAIN_DB, min(MAX_GAIN_DB, TARGET_LUFS - lufs)))
+
+
+def audio_filters(p: Params, gain_db: float | None) -> list[str]:
+    """Filtros de audio en orden: quitar soplido -> ajustar volumen -> limitar picos."""
+    f = []
+    if p.audio_denoise > 0:
+        f.append(f"afftdn=nr={p.audio_denoise}:nf=-40:tn=1")
+    if gain_db:
+        f.append(f"volume={gain_db:.2f}dB")
+        # limitador: los picos no pasan de -1 dBFS (0.89). level=false: no reajustar el volumen;
+        # latency=true: compensar su pequeño retraso para que el audio siga sincronizado
+        f.append("alimiter=limit=0.89:level=false:latency=true")
+    return f
 
 
 # ---------- Fase 1: FFmpeg ----------
@@ -164,7 +213,7 @@ def _reader(src, chain, start, dur, log):
     return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, bufsize=FRAME_BYTES)
 
 
-def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
+def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None):
     cmd = ["ffmpeg", "-v", "warning", "-y",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}",
            "-r", fps_str, "-i", "-"]
@@ -184,8 +233,9 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log):
         video = ["-c:v", "hevc_videotoolbox", "-profile:v", "main", "-tag:v", "hvc1"]
     else:
         video = ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-tag:v", "avc1"]
-    if p.audio_denoise > 0:  # quitar soplido obliga a recomprimir el audio
-        audio = ["-af", f"afftdn=nr={p.audio_denoise}:nf=-40:tn=1", "-c:a", "aac", "-b:a", "192k"]
+    af = audio_filters(p, gain_db)
+    if af:  # cualquier filtro de audio obliga a recomprimirlo
+        audio = ["-af", ",".join(af), "-c:a", "aac", "-b:a", "192k"]
     else:
         audio = ["-c:a", "copy"]
     cmd += ["-map", "1:a?", *video, "-b:v", p.bitrate, "-maxrate", p.bitrate,
@@ -241,12 +291,17 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     mats = (analyze_stabilization(src, info, p, start, dur, total, progress, stop)
             if p.stabilize > 0 else None)
     wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
+    gain_db = None
+    if p.normalize_audio:  # se mide la cinta ENTERA, también en el preview
+        if progress:
+            progress(0.0, 0, total, 0, "Midiendo el volumen de la cinta")
+        gain_db = loudness_gain(measure_loudness(src))
     q_in, q_out = queue.Queue(maxsize=8), queue.Queue(maxsize=8)
     write_failed = threading.Event()
 
     with tempfile.TemporaryFile("w+") as rlog, tempfile.TemporaryFile("w+") as wlog:
         reader = _reader(src, phase1_chain(info, p), start, dur, rlog)
-        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog)
+        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog, gain_db)
 
         def read_loop():
             while not stop.is_set():

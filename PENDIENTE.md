@@ -27,10 +27,6 @@ los ponga en el mapa y se puedan buscar.
 - **Lugar y GPS**: los rellenaría el reconocimiento de lugar con IA.
 - Título, descripción y palabras clave.
 
-## 🔊 Igualar el volumen entre cintas
-Normalizar el audio (filtro `loudnorm` de FFmpeg) para que todas las cintas suenen
-parecido. Dificultad baja.
-
 ## 🗂️ Un perfil distinto por vídeo al procesar en lote
 Poder dejar de noche varias cintas, cada una con sus propios ajustes. Dificultad media.
 

@@ -22,7 +22,7 @@ PROFILES_DIR = Path(__file__).parent / "perfiles"
 # Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
 CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
                  "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
-                 "stabilize", "audio_denoise", "auto_wb"]
+                 "stabilize", "audio_denoise", "auto_wb", "normalize_audio"]
 _enhancer = None
 STOP = threading.Event()
 
@@ -114,12 +114,12 @@ def show_info(files, paths):
 
 def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
                 bitrate, crop_bottom, chroma_shift, ai_res, codec, stabilize, audio_denoise,
-                auto_wb):
+                auto_wb, normalize_audio):
     return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
                       force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
                       int(chroma_shift), 360 if "360" in str(ai_res) else 540,
                       "hevc" if "HEVC" in str(codec) else "h264", int(stabilize),
-                      float(audio_denoise), float(auto_wb))
+                      float(audio_denoise), float(auto_wb), bool(normalize_audio))
 
 
 def fmt_eta(sec: float) -> str:
@@ -244,6 +244,8 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                           label="audio_denoise: quitar soplido en dB (0 = audio original intacto)"),
                 gr.Slider(0, 1, 0, step=0.1,
                           label="auto_wb: balance de blancos automático (0 = no · 0.5 recomendado · 1 total)"),
+                gr.Checkbox(False, label="normalize_audio: igualar el volumen de todas las cintas "
+                                         f"({eng.TARGET_LUFS:g} LUFS)"),
             ]
     with gr.Row():
         profile = gr.Dropdown(list_profiles(), label="Perfil de ajustes (cargar)", scale=2)

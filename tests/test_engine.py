@@ -102,3 +102,46 @@ def test_guardar_fotograma_original_y_restaurado(video, tmp_path):
 def test_fotograma_fuera_del_video_da_error(video, tmp_path):
     with pytest.raises(ValueError):
         eng.save_frame(video, 60, tmp_path)   # el vídeo de prueba dura 3 s
+
+
+# ---------- Igualar el volumen ----------
+def test_ganancia_hasta_el_objetivo():
+    assert eng.loudness_gain(-21.6) == pytest.approx(5.6)   # cinta baja: subir
+    assert eng.loudness_gain(-10) == pytest.approx(-6)      # cinta alta: bajar
+    assert eng.loudness_gain(-60) == eng.MAX_GAIN_DB        # límite
+    assert eng.loudness_gain(None) == 0                     # sin audio: no tocar
+
+
+def test_orden_de_filtros_de_audio():
+    f = eng.audio_filters(eng.Params(audio_denoise=10), gain_db=5)
+    assert f[0].startswith("afftdn")         # primero quitar soplido
+    assert f[1] == "volume=5.00dB"           # luego ajustar volumen
+    assert f[2].startswith("alimiter")       # y al final proteger los picos
+    assert eng.audio_filters(eng.Params(), None) == []   # nada que hacer: audio copiado
+
+
+def _video_con_volumen(path, db):
+    import subprocess
+    subprocess.run(["ffmpeg", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25:duration=4",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
+                    "-af", f"volume={db}dB", "-c:v", "mpeg4", "-c:a", "aac", "-shortest",
+                    str(path)], check=True)
+    return path
+
+
+def test_igualar_volumen_de_dos_cintas(tmp_path, monkeypatch):
+    monkeypatch.setattr(eng, "LOUDNESS_CACHE", tmp_path / "volumen.json")
+    alta = _video_con_volumen(tmp_path / "alta.mp4", 0)
+    # -8 dB: dentro del límite de MAX_GAIN_DB (con -12 haría falta subir 17,8 dB y el
+    # límite de seguridad de 15 dB lo impediría, como comprueba test_ganancia_hasta_el_objetivo)
+    baja = _video_con_volumen(tmp_path / "baja.mp4", -8)
+    antes = eng.measure_loudness(alta) - eng.measure_loudness(baja)
+    assert antes == pytest.approx(8, abs=0.5)
+
+    p = eng.Params(ai_blend=0, normalize_audio=True)
+    salidas = [eng.process(v, tmp_path / f"{v.stem}_out.mp4", p) for v in (alta, baja)]
+    niveles = [eng.measure_loudness(s) for s in salidas]
+    assert niveles[0] == pytest.approx(eng.TARGET_LUFS, abs=1)
+    assert niveles[1] == pytest.approx(niveles[0], abs=0.5)   # ¡ya suenan igual!
+    assert (tmp_path / "volumen.json").exists()               # medidas guardadas en caché

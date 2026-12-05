@@ -13,5 +13,6 @@
   "codec": "H.264 (compatible)",
   "stabilize": 0,
   "audio_denoise": 0,
-  "auto_wb": 0
+  "auto_wb": 0,
+  "normalize_audio": false
 }

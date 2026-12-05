@@ -49,6 +49,7 @@ mientras uses la app; para cerrarla, pulsa **Ctrl+C** en ella.
 | stabilize | Quita el temblor de cámara. 15 suave · 30 normal · 60 fuerte | 0 |
 | audio_denoise | Quita el soplido del audio (dB). 0 = audio original intacto | 0 |
 | auto_wb | Balance de blancos automático: quita dominantes amarillas/azules. 0.5 recomendado | 0 |
+| normalize_audio | Iguala el volumen de todas las cintas a −16 LUFS (se mide la cinta entera) | no |
 
 Opciones de procesado:
 - **Copiar al Mac antes de procesar**: los vídeos de discos externos se copian primero
