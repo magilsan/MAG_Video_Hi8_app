@@ -10,6 +10,7 @@ Aplicación local para restaurar vídeos digitalizados de cintas Hi8 en un Mac c
 - `hi8_app.py` — interfaz web Gradio.
 - `hi8_restore.py` — versión de línea de comandos, solo FFmpeg (sin IA).
 - `PENDIENTE.md` — ideas pendientes. Al terminar una, borrarla de ahí.
+- `mac_app/` — empaquetado como app de macOS (`zsh mac_app/empaquetar.sh` → `dist/`). La app no debe escribir nunca dentro del .app (rompe la firma): datos en `~/Library/Application Support/MAG-Restauracion-Hi8/`.
 - Dependencias gestionadas con **uv** (`pyproject.toml` + `uv.lock`). Nunca usar pip.
 
 ## Comandos

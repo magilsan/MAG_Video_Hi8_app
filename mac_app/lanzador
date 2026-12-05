@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Ejecutable del .app (Contents/MacOS). macOS lo lanza al hacer doble clic en la app.
+# Abre una ventana de Terminal que ejecuta arrancar.sh, para ver el progreso y poder cerrar la app.
+SCRIPT="${0:A:h:h}/Resources/arrancar.sh"
+osascript \
+    -e 'on run argv' \
+    -e 'tell application "Terminal"' \
+    -e 'activate' \
+    -e 'do script "zsh " & quoted form of (item 1 of argv)' \
+    -e 'end tell' \
+    -e 'end run' \
+    "$SCRIPT"

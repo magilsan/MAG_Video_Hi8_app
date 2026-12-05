@@ -83,6 +83,26 @@ en `~/Desktop/Videos HI8/fotogramas/` (o la carpeta que indiques).
 | `perfiles/` | Perfiles de ajustes guardados (archivos JSON) |
 | `tests/` | Tests automáticos (`uv run pytest`) |
 
+## Instalar en otro Mac (como aplicación)
+1. En este Mac, crea la app: `zsh mac_app/empaquetar.sh`. Se genera
+   `dist/MAG Restauracion Hi8.zip` (unos 150 KB).
+2. Pásalo al otro Mac (AirDrop, USB, correo…), haz doble clic en el .zip y arrastra
+   **MAG Restauracion Hi8** a la carpeta **Aplicaciones**.
+3. **La primera vez**, macOS la bloquea porque no está firmada por un desarrollador de Apple:
+   - Doble clic en la app → aparece un aviso → pulsa **Aceptar** (o «Hecho»).
+   - Abre **Ajustes del Sistema → Privacidad y seguridad**, baja hasta el final y pulsa
+     **Abrir igualmente** junto a «MAG Restauracion Hi8». Pide la contraseña del Mac.
+   - Si pregunta «MAG Restauracion Hi8 quiere controlar Terminal», pulsa **Permitir**.
+4. Se abre una ventana de Terminal que instala lo necesario (solo la primera vez):
+   uv, FFmpeg si falta (con Homebrew, pide confirmación y contraseña) y Python con sus
+   librerías (~1 GB). Después se abre la app en el navegador.
+5. Las siguientes veces arranca en unos segundos y funciona sin internet
+   (salvo la primera vez que se use la IA, que descarga el modelo de 5 MB).
+
+Los perfiles y el entorno de Python del otro Mac se guardan en
+`~/Library/Application Support/MAG-Restauracion-Hi8/`, así que se conservan al actualizar la
+app. Para actualizarla, repite los pasos 1 y 2 y reemplaza la app en Aplicaciones.
+
 ## Versión de línea de comandos (sin IA)
 ```bash
 uv run hi8_restore.py "ruta/al/video.mp4" --preview --start 10

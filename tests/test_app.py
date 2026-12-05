@@ -58,3 +58,14 @@ def test_cada_control_de_la_interfaz_tiene_su_nombre():
     """La lista de controles de la página debe seguir el orden de CONTROL_NAMES:
     si no, un perfil cargaría cada valor en el control equivocado."""
     assert [c.label.split("(")[-1].split(")")[0].split(",")[0] for c in app.controls] == app.CONTROL_NAMES
+
+
+def test_carpeta_de_perfiles_configurable(tmp_path):
+    """La app empaquetada guarda los perfiles fuera del .app con la variable HI8_PROFILES_DIR."""
+    import os
+    import subprocess
+    import sys
+    env = {**os.environ, "HI8_PROFILES_DIR": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c", "import hi8_app; print(hi8_app.PROFILES_DIR)"],
+                         capture_output=True, text=True, env=env, cwd=Path(app.__file__).parent).stdout
+    assert out.strip().splitlines()[-1] == str(tmp_path)

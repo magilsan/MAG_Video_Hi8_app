@@ -37,3 +37,6 @@ restaurados/
 # ── Gradio ──────────────────────────────────────────────
 .gradio/
 flagged/
+
+# ── App empaquetada (se genera con mac_app/empaquetar.sh) ──
+dist/

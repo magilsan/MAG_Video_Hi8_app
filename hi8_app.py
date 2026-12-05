@@ -1,5 +1,6 @@
 """Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -18,7 +19,8 @@ PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
 PREVIEW_SECONDS = 15
 COPY_DIR = Path.home() / ".cache" / "hi8" / "copias"
 FREE_MARGIN = 10 * 1024**3   # dejar siempre 10 GB libres en el Mac
-PROFILES_DIR = Path(__file__).parent / "perfiles"
+# Como app empaquetada, los perfiles se guardan fuera del .app (ver mac_app/arrancar.sh)
+PROFILES_DIR = Path(os.environ.get("HI8_PROFILES_DIR", Path(__file__).parent / "perfiles"))
 # Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
 CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
                  "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
