@@ -26,10 +26,12 @@ mientras uses la app; para cerrarla, pulsa **Ctrl+C** en ella.
 
 ## Flujo de trabajo recomendado
 1. Escribe la ruta del vídeo en **«rutas locales»** (mejor que arrastrarlo: no copia 4 GB).
-2. Elige un minuto con movimiento y pulsa **▶ Generar Preview (15s)**.
-3. Ajusta los controles y repite el preview hasta que te guste.
-4. Guarda los ajustes con **💾 Guardar perfil** (ej. «Boda 1994»).
-5. Pulsa **⚙ Procesar Vídeo(s) Completo(s)**. Al terminar llega un aviso de macOS.
+2. Pulsa **🪄 Sugerir ajustes**: en unos segundos analiza la cinta, rellena los controles
+   y explica por qué ha elegido cada valor.
+3. Elige un minuto con movimiento y pulsa **▶ Generar Preview (15s)**.
+4. Retoca los controles y repite el preview hasta que te guste.
+5. Guarda los ajustes con **💾 Guardar perfil** (ej. «Boda 1994»).
+6. Pulsa **⚙ Procesar Vídeo(s) Completo(s)**. Al terminar llega un aviso de macOS.
 
 ## Controles
 | Control | Qué hace | Valor inicial |
@@ -69,6 +71,7 @@ Los resultados se guardan por defecto en `~/Desktop/Videos HI8/restaurados/`.
 | `hi8_engine.py` | El motor: análisis, filtros FFmpeg, IA y codificación |
 | `hi8_stabilizer.py` | La estabilización de imagen (OpenCV) |
 | `hi8_color.py` | El balance de blancos automático |
+| `hi8_suggest.py` | El botón «Sugerir ajustes» |
 | `hi8_restore.py` | Versión de línea de comandos, solo FFmpeg (sin IA) |
 | `perfiles/` | Perfiles de ajustes guardados (archivos JSON) |
 | `tests/` | Tests automáticos (`uv run pytest`) |

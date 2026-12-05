@@ -10,6 +10,7 @@ from pathlib import Path
 import gradio as gr
 
 import hi8_engine as eng
+import hi8_suggest
 
 DEFAULT_OUT = Path.home() / "Desktop" / "Videos HI8" / "restaurados"
 PREVIEW_DIR = Path(tempfile.gettempdir()) / "hi8_previews"
@@ -125,6 +126,20 @@ def fmt_eta(sec: float) -> str:
     return f"{h}h {m:02d}min" if h else f"{m} min {int(sec) % 60:02d}s"
 
 
+def run_suggest(files, paths, progress=gr.Progress()):
+    """Analiza el primer vídeo y rellena los controles con los valores sugeridos."""
+    srcs = collect(files, paths)
+    if not srcs:
+        raise gr.Error("Selecciona al menos un vídeo")
+    valores, explicacion = hi8_suggest.suggest(srcs[0], lambda f, t: progress(f, desc=t))
+    # Los controles sin sugerencia (IA, formato, bitrate...) se quedan como estén
+    updates = [valores[n] if n in valores else gr.update() for n in CONTROL_NAMES]
+    texto = (f"### 🪄 Ajustes sugeridos para {srcs[0].name}\n"
+             + "\n".join(f"- {linea}" for linea in explicacion)
+             + "\n\n_Son un punto de partida: compruébalos con un preview y retoca a tu gusto._")
+    return [*updates, texto]
+
+
 def run_preview(files, paths, start, *controls, progress=gr.Progress()):
     srcs = collect(files, paths)
     if not srcs:
@@ -188,6 +203,8 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
             paths = gr.Textbox(label="…o rutas locales (una por línea, evita copiar archivos grandes)",
                                lines=2, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
             info = gr.Markdown("_Sin vídeos seleccionados_")
+            btn_suggest = gr.Button("🪄 Sugerir ajustes (analiza la cinta en unos segundos)")
+            suggestion = gr.Markdown()
         with gr.Column(scale=1):
             controls = [
                 gr.Slider(0, 12, 4.0, step=0.5, label="denoise (hqdn3d)"),
@@ -218,6 +235,7 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                                   placeholder="ej. Boda 1994", scale=2)
         btn_save = gr.Button("💾 Guardar perfil", scale=1)
     profile.change(load_profile, profile, controls)
+    btn_suggest.click(run_suggest, [files, paths], [*controls, suggestion])
     btn_save.click(save_profile, [profile_name, *controls], profile)
 
     for c in (files, paths):
