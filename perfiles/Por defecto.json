@@ -14,5 +14,6 @@
   "stabilize": 0,
   "audio_denoise": 0,
   "auto_wb": 0,
-  "normalize_audio": false
+  "normalize_audio": false,
+  "auto_exposure": 0
 }

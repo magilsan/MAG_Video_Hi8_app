@@ -111,3 +111,55 @@ def test_saturacion_aviva_los_colores():
 def test_saturacion_1_no_cambia_nada():
     img = np.random.default_rng(0).integers(0, 255, (32, 32, 3), dtype=np.uint8)
     np.testing.assert_allclose(color.Saturation(1.0)(img), img, atol=2)  # solo redondeos
+
+
+def luces(img) -> float:
+    """El brillo de las partes claras de la imagen (como lo mide la exposición automática)."""
+    return float(np.percentile(img.reshape(-1, 3) @ color.LUMA, color.EXPOSURE_PERCENTILE))
+
+
+def escena(maximo, invertida=False) -> np.ndarray:
+    """Escena gris: un degradado de 20 a 'maximo' (como una imagen real, sin ruido de píxel
+    a píxel, que al reducir la imagen para medirla se promediaría)."""
+    fila = np.linspace(20, maximo, 320)[::-1 if invertida else 1]
+    return np.repeat(np.tile(fila, (240, 1))[..., None], 3, axis=2).astype(np.uint8)
+
+
+def test_exposicion_aclara_escena_oscura():
+    oscura = escena(180)                                     # como la iglesia de la cinta 4
+    aclarada = color.AutoExposure(1)(oscura)
+    assert luces(oscura) < 180 and luces(aclarada) > 210
+    assert aclarada.min() == oscura.min() or aclarada.min() > oscura.min()  # nada se oscurece
+
+
+def test_exposicion_no_toca_escena_bien_iluminada():
+    buena = escena(240)
+    np.testing.assert_array_equal(color.AutoExposure(1)(buena), buena)
+
+
+def test_exposicion_limitada_y_sin_quemar():
+    lut = color.correction_lut(np.full(3, color.MAX_EXPOSURE))
+    assert list(lut[0]) == [0, 0, 0] and list(lut[255]) == [255, 255, 255]
+    noche = escena(60)                                       # muy oscura: como mucho x1,4
+    assert luces(color.AutoExposure(1)(noche)) <= luces(noche) * color.MAX_EXPOSURE + 1
+
+
+def test_exposicion_cambio_de_escena_inmediato_y_dentro_suave():
+    expo = color.AutoExposure(1)
+    expo(escena(240))                                        # escena luminosa...
+    tras_corte = expo(escena(170, invertida=True))                   # ...corte a otra oscura: de golpe
+    assert luces(tras_corte) > 210
+    expo = color.AutoExposure(1)
+    expo(escena(240))
+    menos_luz = (escena(240) * 0.85).astype(np.uint8)        # se va un poco la luz
+    poco_a_poco = expo(menos_luz)
+    assert luces(poco_a_poco) < luces(menos_luz) + 3         # sin corte: se adapta despacio
+
+
+def test_exposicion_ignora_un_frame_suelto():
+    """Un flash de un solo frame no debe cambiar la exposición de la escena."""
+    expo = color.AutoExposure(1)
+    oscura = escena(170)
+    antes = expo(oscura)
+    expo(np.full_like(oscura, 250))                          # flash
+    np.testing.assert_array_equal(expo(oscura), antes)       # vuelve exactamente igual

@@ -25,7 +25,7 @@ PROFILES_DIR = Path(os.environ.get("HI8_PROFILES_DIR", Path(__file__).parent / "
 # Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
 CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
                  "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
-                 "stabilize", "audio_denoise", "auto_wb", "normalize_audio"]
+                 "stabilize", "audio_denoise", "auto_wb", "normalize_audio", "auto_exposure"]
 _enhancer = None
 STOP = threading.Event()
 
@@ -141,12 +141,13 @@ def show_info(paths):
 
 def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
                 bitrate, crop_bottom, chroma_shift, ai_res, codec, stabilize, audio_denoise,
-                auto_wb, normalize_audio):
+                auto_wb, normalize_audio, auto_exposure):
     return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
                       force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
                       int(chroma_shift), 360 if "360" in str(ai_res) else 540,
                       "hevc" if "HEVC" in str(codec) else "h264", int(stabilize),
-                      float(audio_denoise), float(auto_wb), bool(normalize_audio))
+                      float(audio_denoise), float(auto_wb), bool(normalize_audio),
+                      float(auto_exposure))
 
 
 def fmt_eta(sec: float) -> str:
@@ -296,6 +297,9 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                         c["brightness"] = gr.Slider(-0.2, 0.2, 0.01, step=0.01, label="Brillo (brightness)")
                         c["saturation"] = gr.Slider(0.5, 1.8, 1.15, step=0.01, label="Saturación (saturation)",
                                                     info="Intensidad del color. 1 = sin cambios")
+                        c["auto_exposure"] = gr.Slider(0, 1, 0, step=0.1,
+                                                       label="Exposición automática (auto_exposure)",
+                                                       info="Aclara solo las escenas oscuras. 0,5 recomendado")
                         c["auto_wb"] = gr.Slider(0, 1, 0, step=0.1, label="Balance de blancos automático (auto_wb)",
                                                  info="Quita dominantes amarillas o azules. 0,5 recomendado")
                         c["chroma_shift"] = gr.Slider(-10, 10, 0, step=1, label="Alinear el color (chroma_shift)",

@@ -91,3 +91,52 @@ class Saturation:
         cr, cb = (np.clip(cv2.subtract(ch, 128, dtype=cv2.CV_32F) * g + 128.5, 0, 255)
                   .astype(np.uint8) for ch in (cr, cb))
         return cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2RGB)
+
+
+# ---------- Exposición automática por escenas ----------
+# Idea: en una escena bien iluminada, sus partes más claras (el 3 % más claro) rondan 225.
+# Si una escena es más oscura (una iglesia, un interior de noche), se aclara hasta acercarla.
+# Medido en las cintas 3, 4 y 5: escenas buenas 220-240, oscuras 145-185.
+EXPOSURE_TARGET = 225      # brillo al que se quieren llevar las luces de cada escena
+EXPOSURE_PERCENTILE = 97   # 'las luces' = el valor que solo supera el 3 % más claro
+MAX_EXPOSURE = 1.4         # nunca aclarar más de un 40 % (más subiría mucho el ruido)
+CUT_DIFF = 30              # diferencia media entre frames que indica un cambio de escena
+
+
+class AutoExposure:
+    """Se crea uno por vídeo. Solo aclara (nunca oscurece), con la misma tabla que el balance
+    de blancos: el negro sigue en 0 y el blanco en 255, y los blancos no se queman."""
+
+    def __init__(self, strength: float):
+        self.strength = strength
+        self.log_gain = None
+        self.prev = None
+        self.before_cut = None      # (frame, ganancia) de justo antes del último corte
+
+    def measure(self, frame: np.ndarray) -> tuple[float, np.ndarray]:
+        small = cv2.resize(frame, (SAMPLE_W, SAMPLE_H), interpolation=cv2.INTER_AREA)
+        luma = small.reshape(-1, 3).astype(np.float32) @ LUMA
+        lights = np.percentile(luma, EXPOSURE_PERCENTILE)
+        gain = np.clip(EXPOSURE_TARGET / max(lights, 1.0), 1.0, MAX_EXPOSURE)
+        return float(np.log(gain)), luma
+
+    def __call__(self, frame: np.ndarray) -> np.ndarray:
+        target, luma = self.measure(frame)
+        # Cambio de escena: se pasa al nuevo valor de golpe; si no, poco a poco (~1 s)
+        diff = lambda a, b: np.abs(a - b).mean()
+        cut = self.prev is None or diff(luma, self.prev) > CUT_DIFF
+        # Un frame suelto distinto (un flash, un fallo de la cinta) parece un corte, pero al
+        # frame siguiente se vuelve a la escena de antes: entonces se recupera su ganancia
+        if self.before_cut is not None and diff(luma, self.before_cut[0]) <= CUT_DIFF:
+            self.log_gain, cut = self.before_cut[1], False
+        self.before_cut = (self.prev, self.log_gain) if cut and self.prev is not None else None
+        self.prev = luma
+        if self.log_gain is None or cut:
+            self.log_gain = target
+        else:
+            self.log_gain += SMOOTHING * (target - self.log_gain)
+        gain = np.exp(self.strength * self.log_gain)
+        if gain < 1.005:            # nada que aclarar: ahorramos el cálculo
+            return frame
+        lut = correction_lut(np.full(3, gain))
+        return cv2.LUT(frame, lut.reshape(1, 256, 3))

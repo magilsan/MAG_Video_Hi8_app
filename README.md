@@ -149,6 +149,7 @@ procesándose, se interrumpe.
 | **Contraste** (contrast) | Diferencia entre claros y oscuros. En cintas oscuras, subirlo oscurece algo la imagen | 1,05 | 1,0–1,2 |
 | **Brillo** (brightness) | Aclara u oscurece todo | 0,01 | −0,05 a 0,05 |
 | **Saturación** (saturation) | Intensidad del color. Respeta blancos y grises: un traje blanco no se tiñe | 1,15 | 1,0–1,25. Las cintas viejas suelen estar apagadas |
+| **Exposición automática** (auto_exposure) | Aclara solo las escenas oscuras (una iglesia, un interior), escena por escena. Nunca oscurece ni quema los blancos | 0 | 0,5. 1 = luces de cada escena a 225 (máx. +40 %) |
 | **Balance de blancos automático** (auto_wb) | Quita dominantes amarillas, naranjas o azules. No cambia el brillo ni apaga los blancos | 0 | 0,5. Hasta 0,7 con luz de bombillas |
 | **Alinear el color** (chroma_shift) | Corrige el color «desplazado» respecto a la imagen | 0 | Solo si ves halos de color a un lado de los bordes |
 
@@ -190,7 +191,7 @@ Empieza siempre con **🪄 Sugerir ajustes** y luego ajusta según el caso:
 | **Interior con luz de bombillas** (todo naranja o amarillo) | auto_wb 0,7 · saturation 1,0–1,1 |
 | **Exterior con sol** (colores ya buenos) | auto_wb 0–0,3 · contrast 1,0–1,05 |
 | **Cámara en mano, mucho movimiento** | stabilize 30 (bájalo si la imagen parece «flotar») |
-| **Escenas oscuras** (noche, teatros) | brightness 0,02–0,04 · denoise 4–6 (la oscuridad tiene más ruido) |
+| **Escenas oscuras** (noche, teatros, iglesias) | auto_exposure 0,5–1 · denoise 4–6 (la oscuridad tiene más ruido). Si toda la cinta es oscura, también brightness 0,02–0,04 |
 | **Cinta muy ruidosa o gastada** | denoise 5–6 · ai_blend 0,5 · sharpen 0,3 |
 | **Mucho soplido en el audio** | audio_denoise 12–15 |
 | **Voces que se oyen bajas** | normalize_audio activado |

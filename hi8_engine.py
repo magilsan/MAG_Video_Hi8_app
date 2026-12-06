@@ -53,6 +53,7 @@ class Params:
     audio_denoise: float = 0  # dB de reducción del soplido (0 = audio original copiado)
     auto_wb: float = 0        # balance de blancos automático (0 = no, 1 = corrección completa)
     normalize_audio: bool = False  # igualar el volumen de todas las cintas a TARGET_LUFS
+    auto_exposure: float = 0.0   # 0 = no; 1 = lleva las luces de cada escena al objetivo
 
 
 # ---------- Análisis ----------
@@ -294,6 +295,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
             if p.stabilize > 0 else None)
     wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
     sat = color.Saturation(p.saturation) if p.saturation != 1 else None
+    expo = color.AutoExposure(p.auto_exposure) if p.auto_exposure > 0 else None
     gain_db = None
     if p.normalize_audio:  # se mide la cinta ENTERA, también en el preview
         if progress:
@@ -335,10 +337,12 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                     stop.set()
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
-                if use_ai or mats is not None or wb is not None or sat is not None:
+                if use_ai or mats is not None or wb is not None or sat is not None or expo is not None:
                     frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
                     if wb is not None:    # color primero, para que la IA trabaje ya corregido
                         frame = wb(frame)
+                    if expo is not None:  # aclarar las escenas oscuras
+                        frame = expo(frame)
                     if sat is not None:   # tras el balance: los blancos ya son neutros y se respetan
                         frame = sat(frame)
                     if mats is not None:  # estabilizar antes de la IA
@@ -402,6 +406,8 @@ def save_frame(src, seconds: float, out_dir, p: Params | None = None, enhancer=N
     frame = np.frombuffer(raw[:FRAME_BYTES], np.uint8).reshape(OUT_H, OUT_W, 3)
     if p is not None and p.auto_wb > 0:
         frame = color.AutoWhiteBalance(p.auto_wb)(frame)
+    if p is not None and p.auto_exposure > 0:
+        frame = color.AutoExposure(p.auto_exposure)(frame)
     if p is not None and p.saturation != 1:
         frame = color.Saturation(p.saturation)(frame)
     if p is not None and enhancer is not None and p.ai_blend > 0:
