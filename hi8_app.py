@@ -204,6 +204,9 @@ def run_preview(paths, start, *controls, progress=gr.Progress()):
     return str(out)
 
 
+STATUS_HINT = "*Aquí verás el progreso: vídeo, fase, frames y tiempo que queda.*"
+
+
 def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     srcs = collect(paths)
     if not srcs:
@@ -344,7 +347,9 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                         btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
                     copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
                                                 "discos externos (más fiable; la copia se borra al terminar)")
-                    status = gr.Markdown()
+                    # La barra de progreso de Gradio se dibuja ENCIMA de la caja de resultado.
+                    # Si la caja está vacía mide 0 px y la barra no se ve: por eso tiene altura mínima.
+                    status = gr.Markdown(STATUS_HINT, min_height=110, container=True, padding=True)
                     btn_open = gr.Button("📂 Abrir carpeta de salida", size="sm")
 
                 with gr.Tab("📸 Guardar fotograma"):
@@ -373,7 +378,7 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
     btn_save.click(save_profile, [profile_name, *controls], profile)
     btn_suggest.click(run_suggest, [paths], [*controls, suggestion])
     btn_prev.click(run_preview, [paths, start, *controls], preview)
-    btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status)
+    btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="full")
     btn_open.click(open_folder, out_dir, None)
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
     btn_frame.click(run_save_frame, [paths, frame_pos, frame_version, frames_dir, *controls],

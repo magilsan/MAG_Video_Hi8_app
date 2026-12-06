@@ -97,3 +97,8 @@ def test_recoger_rutas(video, tmp_path):
 
 def test_lista_de_resultados_es_texto():
     assert app.file_list([Path("/x/a_restaurado.mp4")]) == "\n- a_restaurado.mp4"
+
+
+def test_la_caja_de_progreso_se_ve_aunque_este_vacia():
+    """La barra de progreso se dibuja encima de la caja de estado: con 0 px de alto no se veía."""
+    assert app.status.min_height and app.status.value
