@@ -224,6 +224,30 @@ por cinta, temporales).
 
 ## 8. Consejos de uso
 
+**Al capturar las cintas (capturadora Portta CHR101)**
+
+La regla de oro: **captura con la máxima calidad posible y haz los cambios después con el
+programa**. Lo que se pierde al capturar no se recupera nunca, y la cinta se desgasta cada
+vez que se reproduce.
+
+| Ajuste de la capturadora | Usa | Por qué |
+|---|---|---|
+| **Resolución** | **1920×1080** (no 640×480) | Las cintas españolas (PAL) tienen **576 líneas**. En 1080 caben todas; en 480 se pierde ~17 % del detalle |
+| **Tasa de vídeo** | **10 Mbps** (o la máxima) | El grano de la cinta se comprime mal: con pocos datos se convierte en manchas y cuadraditos |
+
+- **¿Y la imagen estirada?** En 1920×1080 la capturadora estira la imagen a 16:9, pero no
+  pierde nada: el programa la devuelve a su forma original **4:3** (1440×1080).
+  640×480 ya tiene la forma correcta, pero a costa de tirar líneas, y eso no tiene arreglo:
+  corregir la forma es fácil; recuperar detalle perdido, imposible.
+- **No uses 3:2 ni otras proporciones**: el Hi8 es 4:3, y cualquier otra forma deforma la
+  imagen (3:2 ensancha las caras un 12 %; 16:9, un 33 %).
+- **¿Por qué importa tanto la tasa?** Después el programa aumenta la nitidez y aplica la IA,
+  y ambos **refuerzan los cuadraditos** de compresión como si fueran detalle real. Cuanto
+  más limpia llegue la captura, mejor queda la restauración.
+- **Espacio que ocupa:** a 8 Mbps, unos 3,6 GB por hora de cinta; a 10 Mbps, unos 4,5 GB.
+- Las cintas ya capturadas a 8 Mbps están bien; no hace falta repetirlas. Como mucho, las
+  muy importantes con muchas escenas oscuras o cielos lisos.
+
 **Antes de procesar**
 - Haz **siempre un preview** en **dos o tres momentos distintos** de la cinta: con luz,
   oscuro, con caras y con movimiento.
@@ -326,7 +350,8 @@ por cinta, temporales).
 |---|---|
 | **Entrelazado** | Las cintas guardan cada imagen en dos mitades (líneas pares e impares). Si no se juntan bien, aparecen «peines» en los bordes |
 | **4:3** | Forma de la imagen de las cintas (casi cuadrada). Tu capturadora la estiraba a 16:9 y el programa lo corrige |
-| **Bitrate** | Cantidad de datos por segundo de vídeo. Más = mejor calidad y archivos más grandes |
+| **Bitrate** (tasa) | Cantidad de datos por segundo de vídeo, en Mbps (megabits por segundo). Más = mejor calidad y archivos más grandes |
+| **PAL** | El sistema de vídeo europeo: 576 líneas y 25 imágenes por segundo. El americano (NTSC) tiene 480 líneas |
 | **Códec** | Método de compresión del vídeo (H.264, HEVC) |
 | **LUFS** | Unidad de volumen percibido, la que usan la televisión y Spotify |
 | **dB (decibelio)** | Unidad de volumen. +6 dB = el doble de amplitud |
