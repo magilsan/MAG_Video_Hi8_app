@@ -18,6 +18,7 @@ import hi8_engine as eng
 import hi8_stabilizer as stab
 
 N_FRAMES = 8          # muestras de imagen repartidas por la cinta
+N_EXPOSURE = 24       # muestras pequeñas para contar las escenas oscuras (~2 s)
 N_SHAKE = 5           # tramos de 2 s para medir el temblor
 N_AUDIO = 20          # tramos de 3 s para medir el soplido
 AUDIO_RATE = 32000
@@ -41,6 +42,11 @@ def medir_dominante(rgb: np.ndarray) -> float:
 def medir_niveles(gray: np.ndarray) -> tuple[float, float]:
     """Percentiles 2 y 98 del brillo: dónde están los negros y los blancos reales."""
     return float(np.percentile(gray, 2)), float(np.percentile(gray, 98))
+
+
+def medir_exposicion(rgb: np.ndarray) -> float:
+    """Cuánto aclararía esta imagen la exposición automática (1 = nada, 1,4 = el máximo)."""
+    return float(np.exp(color.AutoExposure(1).measure(rgb)[0]))
 
 
 def medir_saturacion(rgb: np.ndarray) -> float:
@@ -92,6 +98,15 @@ def sugerir_contraste_brillo(p2: float, p98: float) -> tuple[float, float]:
     centro = (p2 + p98) / 2
     brillo = float(np.clip(round((125 - centro) / 255 * 0.5, 2), -0.05, 0.05)) + 0.0  # evita '-0.0'
     return contraste, brillo
+
+
+def sugerir_auto_exposure(ganancias: list[float]) -> tuple[float, float]:
+    """(valor, fracción de escenas oscuras). 'Oscura' = habría que aclararla más de un 10 %.
+    Medido: las cintas 3, 4 y 5 tienen entre un 33 % y un 54 % de escenas oscuras."""
+    if not ganancias:
+        return 0.0, 0.0
+    oscuras = float(np.mean(np.array(ganancias) > 1.1))
+    return (0.0 if oscuras < 0.10 else 0.5 if oscuras < 0.25 else 0.7), oscuras
 
 
 def sugerir_saturacion(sat: float) -> float:
@@ -146,7 +161,7 @@ def suggest(src, progress=None) -> tuple[dict, list[str]]:
     dur, w, h = info["duration"], info["width"], info["height"]
     ruido, dominante, p2s, p98s, sats, filas = [], [], [], [], [], []
     for i, t in enumerate(np.linspace(0.1, 0.9, N_FRAMES) * dur):
-        avance(0.5 * i / N_FRAMES, "Analizando la imagen…")
+        avance(0.4 * i / N_FRAMES, "Analizando la imagen…")
         full = _frames(src, t, "format=rgb24", w, h, "rgb24")
         if not len(full):
             continue
@@ -158,6 +173,13 @@ def suggest(src, progress=None) -> tuple[dict, list[str]]:
         p2s.append(p2), p98s.append(p98)
         sats.append(medir_saturacion(rgb))
         filas.append(filas_ruidosas_abajo(cv2.cvtColor(full[0], cv2.COLOR_RGB2GRAY)))
+
+    ganancias = []
+    for i, t in enumerate(np.linspace(0.05, 0.95, N_EXPOSURE) * dur):
+        avance(0.4 + 0.1 * i / N_EXPOSURE, "Buscando escenas oscuras…")
+        fr = _frames(src, t, "scale=160:120", 160, 120, "rgb24")
+        if len(fr):
+            ganancias.append(medir_exposicion(fr[0]))
 
     temblores = []
     for i, t in enumerate(np.linspace(0.15, 0.85, N_SHAKE) * dur):
@@ -184,6 +206,7 @@ def suggest(src, progress=None) -> tuple[dict, list[str]]:
     contraste, brillo = sugerir_contraste_brillo(p2, p98)
     audio_nr, agudos = sugerir_audio(tramos)
     temblor = float(np.percentile(temblores, 75)) if temblores else 0.0
+    exposicion, oscuras = sugerir_auto_exposure(ganancias)
 
     valores = {
         "denoise": sugerir_denoise(sigma),
@@ -191,6 +214,7 @@ def suggest(src, progress=None) -> tuple[dict, list[str]]:
         "brightness": brillo,
         "saturation": sugerir_saturacion(sat),
         "auto_wb": sugerir_auto_wb(dom),
+        "auto_exposure": exposicion,
         "crop_bottom": sugerir_crop(n_filas),
         "stabilize": sugerir_estabilizar(temblores),
         "audio_denoise": audio_nr,
@@ -201,6 +225,8 @@ def suggest(src, progress=None) -> tuple[dict, list[str]]:
         f"**Niveles**: negros en {p2:.0f}, blancos en {p98:.0f} (ideal 16–235) → "
         f"contrast **{v['contrast']}**, brightness **{v['brightness']}**",
         f"**Saturación media**: {sat:.0f} (objetivo ~90) → saturation **{v['saturation']}**",
+        f"**Escenas oscuras**: {oscuras:.0%} de las muestras (aclararlas más de un 10 %) → "
+        f"auto_exposure **{v['auto_exposure']}**",
         f"**Dominante de color**: {dom:.2f} (0 = neutro, 0,5 = muy fuerte) → auto_wb **{v['auto_wb']}**",
         f"**Borde inferior**: {n_filas} fila(s) con ruido o línea negra → crop_bottom **{v['crop_bottom']}**",
         f"**Temblor de cámara**: {temblor:.2f} px (más de 0,7 se nota) → stabilize **{v['stabilize']}**",

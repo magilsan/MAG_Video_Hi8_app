@@ -43,6 +43,10 @@ def test_reglas_de_referencia():
     assert sug.sugerir_crop(2) == 4                  # par + margen
     assert sug.sugerir_estabilizar([0.2, 0.3]) == 0
     assert sug.sugerir_estabilizar([2.0, 2.5]) == 30
+    assert sug.sugerir_auto_exposure([1.0] * 20) == (0.0, 0.0)          # todo bien iluminado
+    assert sug.sugerir_auto_exposure([1.0] * 8 + [1.3] * 2)[0] == 0.5    # 20 % oscuras
+    assert sug.sugerir_auto_exposure([1.0] * 5 + [1.4] * 5)[0] == 0.7    # 50 % oscuras
+    assert sug.sugerir_auto_exposure([]) == (0.0, 0.0)
 
 
 def test_contraste_y_brillo():
@@ -66,5 +70,6 @@ def test_audio_sin_tramos_tranquilos():
 def test_suggest_completo(video):
     valores, explicacion = sug.suggest(video)
     assert set(valores) <= set(app.CONTROL_NAMES)   # solo controles que existen
-    assert len(explicacion) == 7
+    assert len(explicacion) == 8
+    assert valores["auto_exposure"] in (0.0, 0.5, 0.7)
     assert 1.5 <= valores["denoise"] <= 8
