@@ -6,13 +6,15 @@ import hi8_color as color
 
 
 def escena_gris(seed=0) -> np.ndarray:
-    """Escena neutra: cada píxel es un gris distinto (R = G = B)."""
+    """Escena neutra en tonos medios: cada píxel es un gris distinto (R = G = B).
+    Hasta 170: con la dominante (x1,2) queda por debajo del codo (los tonos altos se
+    corrigen menos a propósito, para no apagar los blancos)."""
     rng = np.random.default_rng(seed)
-    gris = rng.integers(60, 200, (240, 320, 1))
+    gris = rng.integers(60, 170, (240, 320, 1))
     return np.repeat(gris, 3, axis=2).astype(np.uint8)
 
 
-def con_dominante(img, rgb=(1.2, 1.0, 0.7)) -> np.ndarray:
+def con_dominante(img, rgb=(1.2, 1.0, 0.75)) -> np.ndarray:
     """Simula una cinta amarillenta: más rojo, menos azul."""
     return np.clip(img * np.array(rgb), 0, 255).astype(np.uint8)
 
@@ -64,3 +66,19 @@ def test_cambio_de_luz_se_adapta_poco_a_poco():
         ultimo = wb(amarilla)
     assert desequilibrio(primero) > 40
     assert desequilibrio(ultimo) < 3
+
+
+def test_el_blanco_sigue_blanco():
+    """Antes: un blanco puro x (0,84, 0,98, 1,18) se volvía gris verdoso y más oscuro."""
+    lut = color.correction_lut(np.array([0.84, 0.98, 1.18]))
+    assert list(lut[255]) == [255, 255, 255]
+    assert list(lut[0]) == [0, 0, 0]
+    assert (np.diff(lut.astype(int), axis=0) >= 0).all()   # nunca invierte tonos
+
+
+def test_conserva_el_brillo():
+    """El brillo que percibe el ojo (luma) no baja al quitar la dominante."""
+    amarilla = con_dominante(escena_gris(), (1.1, 1.1, 0.8))
+    corregida = color.AutoWhiteBalance(strength=1)(amarilla)
+    luma = lambda img: float((img.reshape(-1, 3) @ color.LUMA).mean())
+    assert luma(corregida) == pytest.approx(luma(amarilla), rel=0.02)

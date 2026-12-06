@@ -146,10 +146,10 @@ procesándose, se interrumpe.
 ### 🎨 Color
 | Ajuste | Qué hace | Inicial | Recomendado |
 |---|---|---|---|
-| **Contraste** (contrast) | Diferencia entre claros y oscuros | 1,05 | 1,0–1,2 |
+| **Contraste** (contrast) | Diferencia entre claros y oscuros. En cintas oscuras, subirlo oscurece algo la imagen | 1,05 | 1,0–1,2 |
 | **Brillo** (brightness) | Aclara u oscurece todo | 0,01 | −0,05 a 0,05 |
 | **Saturación** (saturation) | Intensidad del color | 1,15 | 1,0–1,25. Las cintas viejas suelen estar apagadas |
-| **Balance de blancos automático** (auto_wb) | Quita dominantes amarillas, naranjas o azules | 0 | 0,5. Hasta 0,7 con luz de bombillas |
+| **Balance de blancos automático** (auto_wb) | Quita dominantes amarillas, naranjas o azules. No cambia el brillo ni apaga los blancos | 0 | 0,5. Hasta 0,7 con luz de bombillas |
 | **Alinear el color** (chroma_shift) | Corrige el color «desplazado» respecto a la imagen | 0 | Solo si ves halos de color a un lado de los bordes |
 
 ### 🔊 Audio

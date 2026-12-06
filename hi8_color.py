@@ -8,6 +8,10 @@ dominante de color y se corrige multiplicando cada canal por una 'ganancia'.
   casi blancos (no aportan información de color fiable).
 - Las ganancias se suavizan en el tiempo para que el color no parpadee.
 - 'strength' (0 a 1) decide cuánto se corrige: 1 = del todo, 0.5 = la mitad.
+- Se conserva el brillo que percibe el ojo (que ve el verde mucho más que el azul).
+- Los blancos no se tocan: la corrección es completa hasta los tonos altos y desde ahí
+  se va desvaneciendo hasta el blanco. Si no, un blanco puro (255, 255, 255) multiplicado
+  por, p. ej., (0,9, 0,95, 1,2) quedaría en (229, 242, 255): gris azulado y más oscuro.
 """
 import cv2
 import numpy as np
@@ -15,6 +19,8 @@ import numpy as np
 SAMPLE_W, SAMPLE_H = 160, 120
 MIN_GAIN, MAX_GAIN = 0.7, 1.4      # nunca corregir más de esto (evita colores raros)
 SMOOTHING = 1 / 25                 # peso de cada frame nuevo: ~1 s para adaptarse a 25 fps
+KNEE = 210                         # por encima de este valor se protege el blanco
+LUMA = np.array([0.299, 0.587, 0.114])   # cuánto aporta cada canal (R, G, B) al brillo
 
 
 def measure_gains(frame: np.ndarray) -> np.ndarray:
@@ -26,8 +32,20 @@ def measure_gains(frame: np.ndarray) -> np.ndarray:
     if useful.sum() < 100:          # frame casi negro o quemado: no tocar
         return np.ones(3)
     means = pixels[useful].mean(axis=0)
-    gains = means.mean() / np.maximum(means, 1.0)   # mantiene el brillo general
+    gray = means @ LUMA                              # el gris final tiene el mismo brillo
+    gains = gray / np.maximum(means, 1.0)
     return np.clip(gains, MIN_GAIN, MAX_GAIN)
+
+
+def correction_lut(gains: np.ndarray) -> np.ndarray:
+    """Tabla (LUT) con el resultado para cada valor 0-255 de cada canal: muy rápido.
+    Hasta el 'codo' (tonos altos) se aplica la ganancia entera; desde ahí, una recta lleva
+    hasta 255. Así el negro sigue en 0 y el blanco puro sigue en 255 en los tres canales."""
+    x = np.arange(256, dtype=np.float32)[:, None]
+    knee = np.minimum(KNEE, 240 / gains)[None, :]   # con ganancias altas, el codo baja
+    top = knee * gains[None, :]                     # adónde llega el codo tras la ganancia
+    lut = np.where(x <= knee, x * gains[None, :], top + (x - knee) * (255 - top) / (255 - knee))
+    return np.clip(np.round(lut), 0, 255).astype(np.uint8)
 
 
 class AutoWhiteBalance:
@@ -44,6 +62,5 @@ class AutoWhiteBalance:
         else:                       # media móvil exponencial: se acerca poco a poco al objetivo
             self.log_gains = self.log_gains + SMOOTHING * (target - self.log_gains)
         gains = np.exp(self.strength * self.log_gains)
-        # Tabla (LUT) con el resultado para cada valor 0-255 de cada canal: muy rápido
-        lut = np.clip(np.arange(256)[:, None] * gains[None, :], 0, 255).astype(np.uint8)
+        lut = correction_lut(gains)
         return cv2.LUT(frame, lut.reshape(1, 256, 3))
