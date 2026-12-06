@@ -127,7 +127,7 @@ procesándose, se interrumpe.
 | Pestaña | Qué hace |
 |---|---|
 | **▶ Preview (15 s)** | Procesa 15 segundos del **primer** vídeo y los muestra lado a lado |
-| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con una barra de progreso y el tiempo restante. **⏹ Cancelar** lo detiene y borra el archivo a medio hacer. **📂 Abrir carpeta de salida** la muestra en el Finder |
+| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con una barra de progreso (vídeo, fase, frames y tiempo que queda). **⏸ Pausar** lo para **guardando lo hecho**: vuelve a pulsar «Procesar» y sigue donde se quedó (ver [Pausar y seguir otro día](#pausar-y-seguir-otro-día)). **⏹ Cancelar** lo para y **borra** lo que llevaba el vídeo en curso. **📂 Abrir carpeta de salida** la muestra en el Finder |
 | **📸 Guardar fotograma** | Guarda una imagen JPG del momento indicado, original o restaurada |
 
 ---
@@ -179,6 +179,29 @@ recomprime en AAC a 192 kbps (calidad de sobra para una cinta).
   copia primero al Mac (más fiable) y la copia se borra al terminar. Necesita espacio libre
   (el tamaño del vídeo + 10 GB).
 - **Carpeta de salida**: dónde se guardan los vídeos restaurados.
+
+### Pausar y seguir otro día
+Una cinta de una hora con IA tarda horas. No hace falta hacerla de una vez:
+
+1. Pulsa **⏸ Pausar (guarda lo hecho)**. En unos segundos se para y te dice hasta dónde
+   llegó (ej. «restaurado hasta 00h23m10s»).
+2. Cuando quieras (otro día, después de reiniciar…), elige **los mismos vídeos** y pulsa
+   **⚙ Procesar**. Sigue justo donde se quedó.
+
+Lo que debes saber:
+- Mientras está a medias, junto a la carpeta de salida verás una carpeta
+  **«…_restaurado (sin terminar)»** con los trozos hechos. Al terminar se unen en el vídeo
+  final (sin perder calidad) y esa carpeta se borra sola. **No la borres** si quieres seguir;
+  bórrala si prefieres **empezar ese vídeo de cero**.
+- Al seguir, se usan **los ajustes con que empezó** ese vídeo, aunque hayas cambiado los de
+  la pantalla: así la cinta no cambia de aspecto a mitad. El mensaje final te lo recuerda.
+- **También aguanta cortes**: si se apaga el Mac, se cierra la app o se desconecta el disco,
+  al volver a procesar sigue desde el último trozo guardado (como mucho se repiten unos
+  segundos).
+- En un lote, los vídeos **ya restaurados se saltan** (el mensaje final los lista). Para
+  repetir uno, borra antes su archivo `…_restaurado.mp4`.
+- En la unión, el ajuste automático de color y exposición vuelve a empezar: puede notarse
+  un cambio muy leve de tono durante un segundo.
 
 ---
 
@@ -313,7 +336,9 @@ vez que se reproduce.
 | Va muy lento | IA a 360, o ai_blend 0 para no usar IA |
 | La primera vez con IA tarda más | Descarga el modelo de IA (5 MB), solo una vez |
 | No llega el aviso al terminar | Activa las notificaciones de **Editor de Scripts** |
-| El Mac se durmió y se paró | Evita el reposo (ver [Consejos](#8-consejos-de-uso)) y vuelve a procesar |
+| El Mac se durmió y se paró | Evita el reposo (ver [Consejos](#8-consejos-de-uso)) y vuelve a pulsar «Procesar»: sigue donde se quedó |
+| Pulsé «Procesar» y dice que el vídeo «ya estaba restaurado» | Para no repetir trabajo se salta. Si quieres rehacerlo con otros ajustes, borra antes su `…_restaurado.mp4` |
+| Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
@@ -338,6 +363,7 @@ vez que se reproduce.
 | Qué | Dónde |
 |---|---|
 | Vídeos restaurados | `~/Desktop/Videos HI8/restaurados/` (o la carpeta que elijas) |
+| Vídeos a medias (pausados) | carpeta «…_restaurado (sin terminar)» junto a los restaurados (se borra sola al terminar) |
 | Fotogramas | `~/Desktop/Videos HI8/fotogramas/` (o la carpeta que elijas) |
 | Perfiles (este Mac) | `~/Documents/MAG_Video_Hi8_app/perfiles/` |
 | Perfiles (app en otro Mac) | `~/Library/Application Support/MAG-Restauracion-Hi8/perfiles/` |
@@ -354,6 +380,7 @@ vez que se reproduce.
 | **Entrelazado** | Las cintas guardan cada imagen en dos mitades (líneas pares e impares). Si no se juntan bien, aparecen «peines» en los bordes |
 | **4:3** | Forma de la imagen de las cintas (casi cuadrada). Tu capturadora la estiraba a 16:9 y el programa lo corrige |
 | **Bitrate** (tasa) | Cantidad de datos por segundo de vídeo, en Mbps (megabits por segundo). Más = mejor calidad y archivos más grandes |
+| **MKV** (Matroska) | Formato de vídeo que se puede leer aunque se corte a medias. El programa lo usa para los trozos de un vídeo pausado; el resultado final es MP4 |
 | **PAL** | El sistema de vídeo europeo: 576 líneas y 25 imágenes por segundo. El americano (NTSC) tiene 480 líneas |
 | **Códec** | Método de compresión del vídeo (H.264, HEVC) |
 | **LUFS** | Unidad de volumen percibido, la que usan la televisión y Spotify |

@@ -38,10 +38,6 @@ sitio, en lugar de lado a lado. Dificultad media.
 Detectar los cambios de plano y añadir capítulos al MP4 (para saltar de escena en
 QuickTime o VLC), o dividir la cinta en archivos. Dificultad media.
 
-## ⏯️ Reanudar tras un corte
-Si se apaga el Mac o se cierra la app, continuar donde iba en vez de empezar de cero.
-Dificultad media.
-
 ## 🧑‍🦱 Restaurar caras (GFPGAN)
 Caras mucho más nítidas, pero más lento y a veces con aspecto artificial. Dificultad alta.
 

@@ -27,7 +27,8 @@ CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "
                  "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
                  "stabilize", "audio_denoise", "auto_wb", "normalize_audio", "auto_exposure"]
 _enhancer = None
-STOP = threading.Event()
+STOP = threading.Event()    # botón «Cancelar»: tira lo que lleva el vídeo en curso
+PAUSE = threading.Event()   # botón «Pausar»: guarda lo hecho para seguir otro día
 
 
 def notify(message: str) -> None:
@@ -53,13 +54,19 @@ def copy_local(src: Path, progress, label: str) -> Path:
                        "Desmarca 'Copiar al Mac' o libera espacio.")
     dst = COPY_DIR / src.name
     done = 0
-    with open(src, "rb") as fin, open(dst, "wb") as fout:
-        while chunk := fin.read(16 * 1024 * 1024):  # trozos de 16 MB
-            if STOP.is_set():
-                raise eng.Cancelled()
-            fout.write(chunk)
-            done += len(chunk)
-            progress(0, desc=f"{label} Copiando {src.name} al Mac… {done * 100 // size}%")
+    try:
+        with open(src, "rb") as fin, open(dst, "wb") as fout:
+            while chunk := fin.read(16 * 1024 * 1024):  # trozos de 16 MB
+                if STOP.is_set():
+                    raise eng.Cancelled()
+                if PAUSE.is_set():
+                    raise eng.Paused()
+                fout.write(chunk)
+                done += len(chunk)
+                progress(0, desc=f"{label} Copiando {src.name} al Mac… {done * 100 // size}%")
+    except BaseException:
+        dst.unlink(missing_ok=True)   # no dejar una copia a medias ocupando sitio
+        raise
     return dst
 
 
@@ -208,6 +215,10 @@ STATUS_HINT = "*Aquí verás el progreso: vídeo, fase, frames y tiempo que qued
 
 
 def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
+    """Procesa los vídeos uno tras otro. Se puede pausar y seguir otro día:
+    - vídeo con una carpeta «(sin terminar)» → sigue donde se quedó, con sus ajustes;
+    - vídeo ya restaurado → se salta (para repetirlo, borra el restaurado);
+    - vídeo nuevo → empieza."""
     srcs = collect(paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
@@ -215,30 +226,63 @@ def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     dest = Path(out_dir or DEFAULT_OUT).expanduser()
     dest.mkdir(parents=True, exist_ok=True)
     STOP.clear()
-    enh = get_enhancer() if p.ai_blend > 0 else None
-    results = []
+    PAUSE.clear()
+    done, skipped, notes = [], [], []
     for i, src in enumerate(srcs):
         out = dest / f"{src.stem}_restaurado.mp4"
-        cb = lambda f, n, tot, eta, phase, i=i, name=src.name: progress(
-            (i + f) / len(srcs),
-            desc=f"[{i + 1}/{len(srcs)}] {name} · {phase}: {n}/{tot} frames · quedan {fmt_eta(eta)}")
+        label = f"[{i + 1}/{len(srcs)}] {src.name}"
+        saved = eng.saved_params(out)
+        if saved is None and out.exists():
+            skipped.append(out)
+            continue
+        if saved is not None and saved != p:
+            notes.append(f"{src.name} sigue con los ajustes con que se empezó (para que no "
+                         "cambie de aspecto a mitad).")
+        p_video = saved or p
+        enh = get_enhancer() if p_video.ai_blend > 0 else None
+
+        def cb(f, n, tot, eta, phase, i=i, label=label):
+            frames = f": {n}/{tot} frames · quedan {fmt_eta(eta)}" if tot else "…"
+            progress((i + f) / len(srcs), desc=f"{label} · {phase}{frames}")
+
         work = src
         try:
             if copy_external and is_external(src):
-                work = copy_local(src, progress, f"[{i + 1}/{len(srcs)}]")
-            eng.process(work, out, p, enh, progress=cb, stop=STOP)
+                work = copy_local(src, progress, label)
+            eng.process_full(work, out, p_video, enh, progress=cb, stop=STOP, pause=PAUSE)
+        except eng.Paused as e:
+            notify(f"En pausa: {src.name}")
+            return (f"⏸ **En pausa.** {src.name} está restaurado hasta "
+                    f"**{eng.position_label(e.seconds)}**. Para seguir, pulsa «⚙ Procesar» "
+                    "con los mismos vídeos.") + summary(dest, done, skipped, notes)
         except eng.Cancelled:
-            notify(f"Cancelado. {len(results)} vídeo(s) terminados.")
-            return f"⏹ Cancelado. {len(results)} vídeo(s) terminados en `{dest}`" + file_list(results)
+            notify(f"Cancelado. {len(done)} vídeo(s) terminados.")
+            return (f"⏹ Cancelado: lo que llevaba {src.name} se ha borrado."
+                    + summary(dest, done, skipped, notes))
         except Exception as e:
             notify(f"Error en {src.name}: {e}"[:200])
             raise
         finally:
             if work != src:  # borrar la copia temporal, pase lo que pase
                 work.unlink(missing_ok=True)
-        results.append(out)
-    notify(f"Terminado: {len(results)} vídeo(s) restaurados.")
-    return f"✔ {len(results)} vídeo(s) guardados en `{dest}`" + file_list(results)
+        done.append(out)
+    if not done:
+        return "✔ **No había nada pendiente.**" + summary(dest, done, skipped, notes)
+    notify(f"Terminado: {len(done)} vídeo(s) restaurados.")
+    return "✔ **Terminado.**" + summary(dest, done, skipped, notes)
+
+
+def summary(dest: Path, done: list[Path], skipped: list[Path], notes: list[str]) -> str:
+    """Resumen del lote en Markdown."""
+    text = f"\n\nCarpeta: `{dest}`"
+    if done:
+        text += f"\n\n**Restaurados ahora ({len(done)}):**" + file_list(done)
+    if skipped:
+        text += (f"\n\n**Ya estaban restaurados, no se repiten ({len(skipped)}):**"
+                 + file_list(skipped) + "\n\n*Para repetir uno, borra antes su archivo restaurado.*")
+    for note in notes:
+        text += f"\n\nℹ️ {note}"
+    return text
 
 
 def file_list(paths: list[Path]) -> str:
@@ -344,7 +388,8 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                     with gr.Row():
                         out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
                         btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
-                        btn_stop = gr.Button("⏹ Cancelar", variant="stop", scale=1)
+                        btn_pause = gr.Button("⏸ Pausar (guarda lo hecho)", scale=1)
+                        btn_stop = gr.Button("⏹ Cancelar (borra lo de este vídeo)", variant="stop", scale=1)
                     copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
                                                 "discos externos (más fiable; la copia se borra al terminar)")
                     # La barra de progreso de Gradio se dibuja ENCIMA de la caja de resultado.
@@ -380,6 +425,7 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
     btn_prev.click(run_preview, [paths, start, *controls], preview)
     btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="full")
     btn_open.click(open_folder, out_dir, None)
+    btn_pause.click(lambda: PAUSE.set(), None, None, queue=False)
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
     btn_frame.click(run_save_frame, [paths, frame_pos, frame_version, frames_dir, *controls],
                     [frame_img, frame_status])

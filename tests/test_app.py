@@ -102,3 +102,35 @@ def test_lista_de_resultados_es_texto():
 def test_la_caja_de_progreso_se_ve_aunque_este_vacia():
     """La barra de progreso se dibuja encima de la caja de estado: con 0 px de alto no se veía."""
     assert app.status.min_height and app.status.value
+
+
+# ---------- Lote con pausa ----------
+SIN_IA = [*VALORES[:5], 0.0, *VALORES[6:]]   # ai_blend = 0: sin cargar el modelo
+
+
+def _pausa_al(fraccion):
+    """Barra de progreso falsa que pulsa «Pausar» al llegar a esa fracción del lote."""
+    def progress(f, desc=""):
+        if f >= fraccion:
+            app.PAUSE.set()
+    return progress
+
+
+def test_lote_pausar_y_seguir(video, tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "notify", lambda msg: None)
+    import shutil
+    a, b = shutil.copy(video, tmp_path / "a.mp4"), shutil.copy(video, tmp_path / "b.mp4")
+    rutas, salida = f"{a}\n{b}", tmp_path / "salida"
+
+    estado = app.run_full(rutas, str(salida), False, *SIN_IA, progress=_pausa_al(0.25))
+    assert "En pausa" in estado and "a.mp4" in estado             # se paró en el primero
+    assert eng.parts_dir(salida / "a_restaurado.mp4").exists()    # con lo hecho guardado
+
+    estado = app.run_full(rutas, str(salida), False, *SIN_IA, progress=lambda f, desc="": None)
+    assert "Terminado" in estado
+    for v in ("a", "b"):
+        assert eng.count_frames(salida / f"{v}_restaurado.mp4") == 75
+
+    # Una tercera vez no repite nada: los dos ya están hechos
+    estado = app.run_full(rutas, str(salida), False, *SIN_IA, progress=lambda f, desc="": None)
+    assert "nada pendiente" in estado and "no se repiten (2)" in estado
