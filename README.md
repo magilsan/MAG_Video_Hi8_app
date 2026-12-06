@@ -88,11 +88,11 @@ procesándose, se interrumpe.
 
 ## 3. Primeros pasos: tu primera cinta en 6 pasos
 
-1. **Elige el vídeo.** Escribe su ruta en el cuadro **«…o rutas locales»**.
-   - Truco: arrastra el archivo desde el Finder a la ventana de Terminal y se escribirá su
-     ruta; cópiala de ahí.
-   - Arrastrarlo al recuadro superior también funciona, pero **copia el archivo entero**
-     (4 GB) antes de empezar.
+1. **Elige el vídeo.** Pulsa **📂 Elegir vídeos…** y selecciónalo en la ventana del Mac
+   (con **⌘ Cmd** pulsado puedes elegir varios). Sus rutas aparecen en el cuadro de abajo.
+   - El programa lee los vídeos **desde donde están**, sin copiarlos.
+   - Si la ventana de elegir no se ve, búscala detrás del navegador.
+   - También puedes pegar las rutas a mano, una por línea.
    - Debajo aparece la **ficha técnica**: resolución, si está entrelazado, duración…
 2. **Pulsa 🪄 Sugerir ajustes.** En 3–8 segundos analiza la cinta, rellena los controles y
    explica por qué ha elegido cada valor.
@@ -112,8 +112,8 @@ procesándose, se interrumpe.
 ### 1. Vídeos (columna izquierda)
 | Elemento | Para qué sirve |
 |---|---|
-| Recuadro «Vídeos MP4» | Arrastrar uno o varios vídeos (los copia; mejor usar rutas) |
-| «…o rutas locales» | Escribir la ruta de cada vídeo, uno por línea |
+| 📂 Elegir vídeos… | Abre la ventana del Mac para elegir uno o varios vídeos (sin copiarlos) |
+| «Vídeos elegidos» | La ruta de cada vídeo, una por línea. Se pueden pegar o borrar a mano |
 | Ficha técnica | Resolución, entrelazado, relación de aspecto, fps y duración |
 | 🪄 Sugerir ajustes | Analiza el **primer** vídeo de la lista y propone ajustes |
 
@@ -127,7 +127,7 @@ procesándose, se interrumpe.
 | Pestaña | Qué hace |
 |---|---|
 | **▶ Preview (15 s)** | Procesa 15 segundos del **primer** vídeo y los muestra lado a lado |
-| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con una barra de progreso y el tiempo restante. **⏹ Cancelar** lo detiene y borra el archivo a medio hacer |
+| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con una barra de progreso y el tiempo restante. **⏹ Cancelar** lo detiene y borra el archivo a medio hacer. **📂 Abrir carpeta de salida** la muestra en el Finder |
 | **📸 Guardar fotograma** | Guarda una imagen JPG del momento indicado, original o restaurada |
 
 ---
@@ -313,6 +313,8 @@ vez que se reproduce.
 | La primera vez con IA tarda más | Descarga el modelo de IA (5 MB), solo una vez |
 | No llega el aviso al terminar | Activa las notificaciones de **Editor de Scripts** |
 | El Mac se durmió y se paró | Evita el reposo (ver [Consejos](#8-consejos-de-uso)) y vuelve a procesar |
+| De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
+| El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
 ### En el resultado
 | Lo que ves | Qué ajustar |

@@ -69,3 +69,30 @@ def test_carpeta_de_perfiles_configurable(tmp_path):
     out = subprocess.run([sys.executable, "-c", "import hi8_app; print(hi8_app.PROFILES_DIR)"],
                          capture_output=True, text=True, env=env, cwd=Path(app.__file__).parent).stdout
     assert out.strip().splitlines()[-1] == str(tmp_path)
+
+
+class Resultado:  # imita lo que devuelve subprocess.run
+    def __init__(self, returncode, stdout=""):
+        self.returncode, self.stdout = returncode, stdout
+
+
+def test_elegir_videos_anade_sin_repetir(monkeypatch):
+    """El selector de macOS devuelve rutas; se añaden a las que ya había, sin duplicados."""
+    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: Resultado(0, "/v/a.mp4\n/v/b.mp4\n"))
+    assert app.choose_videos("/v/a.mp4") == "/v/a.mp4\n/v/b.mp4"
+    assert app.choose_videos("") == "/v/a.mp4\n/v/b.mp4"
+
+
+def test_elegir_videos_cancelado_no_cambia_nada(monkeypatch):
+    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: Resultado(1))
+    assert app.choose_videos("/v/a.mp4") == app.gr.update()
+
+
+def test_recoger_rutas(video, tmp_path):
+    assert app.collect(f"  '{video}'  \n\n") == [Path(video)]
+    with pytest.raises(app.gr.Error):
+        app.collect(str(tmp_path / "no_existe.mp4"))
+
+
+def test_lista_de_resultados_es_texto():
+    assert app.file_list([Path("/x/a_restaurado.mp4")]) == "\n- a_restaurado.mp4"

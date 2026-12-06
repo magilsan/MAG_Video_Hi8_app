@@ -95,8 +95,32 @@ def get_enhancer():
     return _enhancer
 
 
-def collect(files, paths) -> list[Path]:
-    out = [Path(f) for f in (files or [])]
+PICKER_SCRIPT = """
+activate
+set elegidos to choose file with prompt "Elige los vídeos Hi8" of type {"public.mpeg-4"} ¬
+    default location (path to desktop folder) with multiple selections allowed
+set texto to ""
+repeat with f in elegidos
+    set texto to texto & POSIX path of f & linefeed
+end repeat
+return texto
+"""
+
+
+def choose_videos(paths):
+    """Abre el selector de archivos de macOS y añade las rutas elegidas al cuadro de texto.
+    No se copia nada: el programa lee los vídeos directamente desde donde están.
+    (Arrastrarlos al navegador, en cambio, crea una copia entera de cada uno.)"""
+    r = subprocess.run(["osascript", "-e", PICKER_SCRIPT], capture_output=True, text=True)
+    if r.returncode != 0:  # el usuario pulsó Cancelar
+        return gr.update()
+    lines = [l for l in (paths or "").splitlines() if l.strip()]
+    lines += [l for l in r.stdout.splitlines() if l.strip() and l not in lines]
+    return "\n".join(lines)
+
+
+def collect(paths) -> list[Path]:
+    out = []
     for line in (paths or "").splitlines():
         line = line.strip().strip("'\"")
         if line:
@@ -107,9 +131,9 @@ def collect(files, paths) -> list[Path]:
     return out
 
 
-def show_info(files, paths):
+def show_info(paths):
     try:
-        srcs = collect(files, paths)
+        srcs = collect(paths)
     except gr.Error as e:
         return str(e)
     return "\n\n".join(eng.info_markdown(s) for s in srcs) or "_Sin vídeos seleccionados_"
@@ -130,9 +154,9 @@ def fmt_eta(sec: float) -> str:
     return f"{h}h {m:02d}min" if h else f"{m} min {int(sec) % 60:02d}s"
 
 
-def run_suggest(files, paths, progress=gr.Progress()):
+def run_suggest(paths, progress=gr.Progress()):
     """Analiza el primer vídeo y rellena los controles con los valores sugeridos."""
-    srcs = collect(files, paths)
+    srcs = collect(paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
     valores, explicacion = hi8_suggest.suggest(srcs[0], lambda f, t: progress(f, desc=t))
@@ -144,8 +168,8 @@ def run_suggest(files, paths, progress=gr.Progress()):
     return [*updates, texto]
 
 
-def run_save_frame(files, paths, position, version, frames_dir, *controls):
-    srcs = collect(files, paths)
+def run_save_frame(paths, position, version, frames_dir, *controls):
+    srcs = collect(paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
     restored = "Restaurado" in str(version)
@@ -159,8 +183,8 @@ def run_save_frame(files, paths, position, version, frames_dir, *controls):
     return str(out), f"✔ Guardado: `{out}`"
 
 
-def run_preview(files, paths, start, *controls, progress=gr.Progress()):
-    srcs = collect(files, paths)
+def run_preview(paths, start, *controls, progress=gr.Progress()):
+    srcs = collect(paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
     p = make_params(*controls)
@@ -179,8 +203,8 @@ def run_preview(files, paths, start, *controls, progress=gr.Progress()):
     return str(out)
 
 
-def run_full(files, paths, out_dir, copy_external, *controls, progress=gr.Progress()):
-    srcs = collect(files, paths)
+def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
+    srcs = collect(paths)
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
     p = make_params(*controls)
@@ -201,19 +225,34 @@ def run_full(files, paths, out_dir, copy_external, *controls, progress=gr.Progre
             eng.process(work, out, p, enh, progress=cb, stop=STOP)
         except eng.Cancelled:
             notify(f"Cancelado. {len(results)} vídeo(s) terminados.")
-            return results, f"⏹ Cancelado. {len(results)} vídeo(s) terminados en {dest}"
+            return f"⏹ Cancelado. {len(results)} vídeo(s) terminados en `{dest}`" + file_list(results)
         except Exception as e:
             notify(f"Error en {src.name}: {e}"[:200])
             raise
         finally:
             if work != src:  # borrar la copia temporal, pase lo que pase
                 work.unlink(missing_ok=True)
-        results.append(str(out))
+        results.append(out)
     notify(f"Terminado: {len(results)} vídeo(s) restaurados.")
-    return results, f"✔ {len(results)} vídeo(s) guardados en {dest}"
+    return f"✔ {len(results)} vídeo(s) guardados en `{dest}`" + file_list(results)
 
 
-with gr.Blocks(title="MAG-Restauración Hi8") as app:
+def file_list(paths: list[Path]) -> str:
+    """Lista de resultados como texto. (Un componente de archivos de Gradio haría una
+    copia de cada vídeo terminado en su carpeta temporal: ~3,5 GB por cinta.)"""
+    return "".join(f"\n- {p.name}" for p in paths)
+
+
+def open_folder(folder):
+    """Abre la carpeta en el Finder."""
+    path = Path(folder or DEFAULT_OUT).expanduser()
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["open", str(path)], check=False)
+
+
+# delete_cache: cada hora, Gradio borra de su carpeta temporal lo que tenga más de un día
+# (previews, fotogramas mostrados…), y al cerrar la app borra todo lo de esa sesión
+with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app:
     gr.Markdown("# 📼 MAG-Restauración Hi8 · FFmpeg + IA (Apple Silicon)")
     with gr.Tabs():
         with gr.Tab("🎬 Restaurar"):
@@ -223,10 +262,9 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                 # ---------- Columna izquierda: vídeos ----------
                 with gr.Column(scale=1):
                     gr.Markdown("### 1. Vídeos")
-                    files = gr.File(label="Vídeos MP4 (arrastra uno o varios)", file_count="multiple",
-                                    file_types=[".mp4"], type="filepath")
-                    paths = gr.Textbox(label="…o rutas locales (una por línea, evita copiar archivos grandes)",
-                                       lines=2, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
+                    btn_choose = gr.Button("📂 Elegir vídeos…", variant="primary")
+                    paths = gr.Textbox(label="Vídeos elegidos (una ruta por línea; también puedes pegarlas)",
+                                       lines=3, placeholder="/Users/magil/Desktop/Videos HI8/video.mp4")
                     info = gr.Markdown("_Sin vídeos seleccionados_")
                     btn_suggest = gr.Button("🪄 Sugerir ajustes (analiza la cinta en unos segundos)")
                     suggestion = gr.Markdown()
@@ -303,7 +341,7 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                     copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
                                                 "discos externos (más fiable; la copia se borra al terminar)")
                     status = gr.Markdown()
-                    results = gr.Files(label="Resultados")
+                    btn_open = gr.Button("📂 Abrir carpeta de salida", size="sm")
 
                 with gr.Tab("📸 Guardar fotograma"):
                     with gr.Row():
@@ -325,15 +363,16 @@ with gr.Blocks(title="MAG-Restauración Hi8") as app:
                     gr.Markdown(contenido)
 
     # ---------- Qué hace cada botón ----------
-    for comp in (files, paths):
-        comp.change(show_info, [files, paths], info)
+    btn_choose.click(choose_videos, paths, paths)
+    paths.change(show_info, paths, info)
     profile.change(load_profile, profile, controls)
     btn_save.click(save_profile, [profile_name, *controls], profile)
-    btn_suggest.click(run_suggest, [files, paths], [*controls, suggestion])
-    btn_prev.click(run_preview, [files, paths, start, *controls], preview)
-    btn_full.click(run_full, [files, paths, out_dir, copy_external, *controls], [results, status])
+    btn_suggest.click(run_suggest, [paths], [*controls, suggestion])
+    btn_prev.click(run_preview, [paths, start, *controls], preview)
+    btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status)
+    btn_open.click(open_folder, out_dir, None)
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
-    btn_frame.click(run_save_frame, [files, paths, frame_pos, frame_version, frames_dir, *controls],
+    btn_frame.click(run_save_frame, [paths, frame_pos, frame_version, frames_dir, *controls],
                     [frame_img, frame_status])
 
 if __name__ == "__main__":
