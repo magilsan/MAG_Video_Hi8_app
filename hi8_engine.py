@@ -287,8 +287,9 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     info = probe(src)
     total = max(1, int((dur or info["duration"] - (start or 0)) * info["fps"]))
     use_ai = enhancer is not None and p.ai_blend > 0
-    stop = stop or threading.Event()
-    mats = (analyze_stabilization(src, info, p, start, dur, total, progress, stop)
+    cancel = stop or threading.Event()   # botón «Detener»: es de quien llama, aquí solo se lee
+    stop = threading.Event()             # parada interna de los hilos de ESTE vídeo
+    mats = (analyze_stabilization(src, info, p, start, dur, total, progress, cancel)
             if p.stabilize > 0 else None)
     wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
     gain_db = None
@@ -328,6 +329,8 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
         n, t0, cancelled = 0, time.time(), False
         try:
             while (buf := q_in.get()) is not None:
+                if cancel.is_set():
+                    stop.set()
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
                 if use_ai or mats is not None or wb is not None:
@@ -345,7 +348,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                     rate = n / (time.time() - t0)
                     progress(min(n / total, 1.0), n, total, max(0, total - n) / rate,
                              "Restaurando")
-            cancelled = stop.is_set() and not write_failed.is_set()
+            cancelled = cancel.is_set() and not write_failed.is_set()
         finally:
             stop.set()
             q_out.put(None)

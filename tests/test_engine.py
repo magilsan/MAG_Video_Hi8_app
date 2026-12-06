@@ -81,6 +81,16 @@ def test_cancelar_borra_el_archivo(video, tmp_path):
     assert not out.exists()
 
 
+def test_lote_procesa_todos_los_videos(video, tmp_path):
+    """El lote usa el MISMO botón de parar para todos los vídeos. Antes, el motor lo
+    'pulsaba' por dentro al acabar cada vídeo y el segundo salía como cancelado."""
+    stop = threading.Event()
+    for i in range(3):
+        out = eng.process(video, tmp_path / f"v{i}.mp4", eng.Params(ai_blend=0), stop=stop)
+        assert out.exists()
+    assert not stop.is_set()
+
+
 # ---------- Fotogramas sueltos ----------
 @pytest.mark.parametrize("segundos, texto", [
     (600, "00h10m00s"), (3725, "01h02m05s"), (90.5, "00h01m30.5s"),
