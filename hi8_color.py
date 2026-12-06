@@ -64,3 +64,30 @@ class AutoWhiteBalance:
         gains = np.exp(self.strength * self.log_gains)
         lut = correction_lut(gains)
         return cv2.LUT(frame, lut.reshape(1, 256, 3))
+
+
+# ---------- Saturación que respeta los blancos ----------
+# 'Croma' = cuánto se aleja un píxel del gris (0 = blanco, gris o negro puros).
+# Los tonos casi neutros (blancos, grises) no se saturan: en una cinta suelen tener un leve
+# tinte (azulado, verdoso) que, al saturar, haría que un traje blanco pareciera sucio.
+NEUTRAL_CHROMA = 6     # hasta aquí no se toca (blancos y grises con su pequeño tinte)
+FULL_CHROMA = 20       # desde aquí se aplica la saturación entera (pieles, ropa de color…)
+
+
+class Saturation:
+    def __init__(self, amount: float):
+        # Ganancia para cada croma 0..510: 1 en los neutros, 'amount' en los colores,
+        # y una transición suave entre ambos (smoothstep) para que no se note el paso
+        c = np.arange(511, dtype=np.float32)
+        t = np.clip((c - NEUTRAL_CHROMA) / (FULL_CHROMA - NEUTRAL_CHROMA), 0, 1)
+        self.gain = 1 + (amount - 1) * t * t * (3 - 2 * t)
+
+    def __call__(self, frame: np.ndarray) -> np.ndarray:
+        # YCrCb separa el brillo (Y) del color (Cr, Cb): se cambia el color sin tocar el brillo.
+        # Se usan operaciones de OpenCV, 4 veces más rápidas que las equivalentes de numpy.
+        y, cr, cb = cv2.split(cv2.cvtColor(frame, cv2.COLOR_RGB2YCrCb))
+        chroma = cv2.add(cv2.absdiff(cr, 128), cv2.absdiff(cb, 128), dtype=cv2.CV_16U)
+        g = self.gain[chroma]                                 # ganancia de cada píxel
+        cr, cb = (np.clip(cv2.subtract(ch, 128, dtype=cv2.CV_32F) * g + 128.5, 0, 255)
+                  .astype(np.uint8) for ch in (cr, cb))
+        return cv2.cvtColor(cv2.merge([y, cr, cb]), cv2.COLOR_YCrCb2RGB)

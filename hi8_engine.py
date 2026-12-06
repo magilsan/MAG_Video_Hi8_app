@@ -148,7 +148,8 @@ def phase1_chain(info: dict, p: Params) -> str:
     if p.denoise > 0:
         d = p.denoise
         f.append(f"hqdn3d={d}:{d * 0.75:.2f}:{d * 1.5:.2f}:{d * 1.125:.2f}")
-    f.append(f"eq=contrast={p.contrast}:brightness={p.brightness}:saturation={p.saturation}")
+    # La saturación no va aquí: la hace color.Saturation, que respeta los blancos
+    f.append(f"eq=contrast={p.contrast}:brightness={p.brightness}")
     if p.sharpen > 0:
         f.append(f"unsharp=5:5:{p.sharpen}:5:5:0")
     f.append(f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1")
@@ -292,6 +293,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     mats = (analyze_stabilization(src, info, p, start, dur, total, progress, cancel)
             if p.stabilize > 0 else None)
     wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
+    sat = color.Saturation(p.saturation) if p.saturation != 1 else None
     gain_db = None
     if p.normalize_audio:  # se mide la cinta ENTERA, también en el preview
         if progress:
@@ -333,10 +335,12 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                     stop.set()
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
-                if use_ai or mats is not None or wb is not None:
+                if use_ai or mats is not None or wb is not None or sat is not None:
                     frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
                     if wb is not None:    # color primero, para que la IA trabaje ya corregido
                         frame = wb(frame)
+                    if sat is not None:   # tras el balance: los blancos ya son neutros y se respetan
+                        frame = sat(frame)
                     if mats is not None:  # estabilizar antes de la IA
                         frame = stab.warp(frame, mats[min(n, len(mats) - 1)])
                     if use_ai:
@@ -398,6 +402,8 @@ def save_frame(src, seconds: float, out_dir, p: Params | None = None, enhancer=N
     frame = np.frombuffer(raw[:FRAME_BYTES], np.uint8).reshape(OUT_H, OUT_W, 3)
     if p is not None and p.auto_wb > 0:
         frame = color.AutoWhiteBalance(p.auto_wb)(frame)
+    if p is not None and p.saturation != 1:
+        frame = color.Saturation(p.saturation)(frame)
     if p is not None and enhancer is not None and p.ai_blend > 0:
         frame = enhancer(frame, p.ai_blend, p.ai_res)
     suffix = "" if p is None else "_restaurado"

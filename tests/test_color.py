@@ -82,3 +82,32 @@ def test_conserva_el_brillo():
     corregida = color.AutoWhiteBalance(strength=1)(amarilla)
     luma = lambda img: float((img.reshape(-1, 3) @ color.LUMA).mean())
     assert luma(corregida) == pytest.approx(luma(amarilla), rel=0.02)
+
+
+def croma(rgb) -> float:
+    """Cuánto color tiene un píxel (diferencia entre su canal más fuerte y el más débil)."""
+    return float(max(rgb)) - float(min(rgb))
+
+
+def parche(rgb) -> np.ndarray:
+    return np.full((16, 16, 3), rgb, np.uint8)
+
+
+def test_saturacion_respeta_blancos_y_grises():
+    """Un blanco o gris con un leve tinte (como un traje blanco en una cinta) no cambia."""
+    sat = color.Saturation(1.25)
+    for rgb in [(255, 255, 255), (138, 146, 145), (200, 203, 205), (60, 60, 62)]:
+        np.testing.assert_allclose(sat(parche(rgb))[0, 0], rgb, atol=1)
+
+
+def test_saturacion_aviva_los_colores():
+    piel = (200, 150, 120)
+    avivada = color.Saturation(1.25)(parche(piel))[0, 0]
+    assert croma(avivada) > croma(piel) * 1.15
+    luma = lambda c: float(np.dot(c, color.LUMA))
+    assert luma(avivada) == pytest.approx(luma(piel), abs=2)   # el brillo no cambia
+
+
+def test_saturacion_1_no_cambia_nada():
+    img = np.random.default_rng(0).integers(0, 255, (32, 32, 3), dtype=np.uint8)
+    np.testing.assert_allclose(color.Saturation(1.0)(img), img, atol=2)  # solo redondeos
