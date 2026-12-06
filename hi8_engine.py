@@ -4,8 +4,9 @@ Flujo en memoria:  ffmpeg (decodifica + filtros) --rgb24 pipe--> PyTorch/MPS
                    --rgb24 pipe--> ffmpeg (h264_videotoolbox + audio copiado)
 """
 import json
-import shutil
 import queue
+import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -247,8 +248,9 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None, p
     if part:  # trozo de un vídeo reanudable (ver process_full)
         # Formato MKV (Matroska): se puede leer aunque se corte de golpe (Mac apagado, app
         # cerrada); un MP4 normal sin terminar no se abre. Al final se unen en un MP4.
-        # -shortest: si se pausa, el audio acaba donde acaba el vídeo y no sigue hasta el final.
-        mp4 = ["-g", str(PART_GOP), "-shortest", "-f", "matroska"]
+        # (Sin -shortest: con la IA el vídeo llega despacio, el audio se acumula esperándolo
+        # y FFmpeg falla con «No space left on device». Al pausar se le para con SIGINT.)
+        mp4 = ["-g", str(PART_GOP), "-f", "matroska"]
     else:
         mp4 = ["-movflags", "+faststart"]
     cmd += ["-map", "1:a?", *video, "-b:v", p.bitrate, "-maxrate", p.bitrate,
@@ -393,12 +395,17 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                 writer.stdin.close()
             except BrokenPipeError:
                 pass
+            if paused:
+                # Si no, FFmpeg seguiría procesando el audio hasta el final de la cinta.
+                # SIGINT es como pulsar Ctrl+C: para enseguida y cierra bien el archivo.
+                # (Los últimos frames pueden quedar fuera: se repiten al seguir.)
+                writer.send_signal(signal.SIGINT)
             rc = writer.wait()
         if cancelled:
             Path(out).unlink(missing_ok=True)
             raise Cancelled()
-        if paused and rc == 0:
-            raise Paused(n / info["fps"])
+        if paused:
+            raise Paused(n / info["fps"])   # process_full mira en el archivo lo que se guardó
         if write_failed.is_set() or rc != 0 or n == 0:
             rlog.seek(0), wlog.seek(0)
             raise RuntimeError(f"FFmpeg falló ({n} frames, código {rc}, escritor cortado: {write_failed.is_set()}):\n{rlog.read()[-800:]}\n{wlog.read()[-800:]}")
@@ -520,8 +527,9 @@ def process_full(src, out, p: Params, enhancer=None, progress=None,
         except Cancelled:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        except Paused as e:
-            raise Paused(done + e.seconds) from None
+        except Paused:
+            # Lo que cuenta es lo que quedó guardado de verdad en los trozos
+            raise Paused(sum(secs for _, secs in _done_parts(folder, info["fps"]))) from None
         parts = _done_parts(folder, info["fps"])
     if progress:
         progress(1.0, 0, 0, 0, "Uniendo los trozos")
