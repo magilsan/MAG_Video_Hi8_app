@@ -4,12 +4,13 @@ Flujo en memoria:  ffmpeg (decodifica + filtros) --rgb24 pipe--> PyTorch/MPS
                    --rgb24 pipe--> ffmpeg (h264_videotoolbox + audio copiado)
 """
 import json
+import shutil
 import queue
 import subprocess
 import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from fractions import Fraction
 from pathlib import Path
 
@@ -215,7 +216,7 @@ def _reader(src, chain, start, dur, log):
     return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, bufsize=FRAME_BYTES)
 
 
-def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None):
+def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None, part=False):
     cmd = ["ffmpeg", "-v", "warning", "-y",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}",
            "-r", fps_str, "-i", "-"]
@@ -236,12 +237,22 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None):
     else:
         video = ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-tag:v", "avc1"]
     af = audio_filters(p, gain_db)
-    if af:  # cualquier filtro de audio obliga a recomprimirlo
-        audio = ["-af", ",".join(af), "-c:a", "aac", "-b:a", "192k"]
+    # Cualquier filtro de audio obliga a recomprimirlo. En los trozos también: el audio
+    # copiado tal cual solo se puede cortar en sus «paquetes» y empezaría hasta 0,25 s antes
+    # que el vídeo, con un salto al unir los trozos.
+    if af or part:
+        audio = [*(["-af", ",".join(af)] if af else []), "-c:a", "aac", "-b:a", "192k"]
     else:
         audio = ["-c:a", "copy"]
+    if part:  # trozo de un vídeo reanudable (ver process_full)
+        # Formato MKV (Matroska): se puede leer aunque se corte de golpe (Mac apagado, app
+        # cerrada); un MP4 normal sin terminar no se abre. Al final se unen en un MP4.
+        # -shortest: si se pausa, el audio acaba donde acaba el vídeo y no sigue hasta el final.
+        mp4 = ["-g", str(PART_GOP), "-shortest", "-f", "matroska"]
+    else:
+        mp4 = ["-movflags", "+faststart"]
     cmd += ["-map", "1:a?", *video, "-b:v", p.bitrate, "-maxrate", p.bitrate,
-            "-bufsize", p.bitrate, *audio, "-movflags", "+faststart", str(out)]
+            "-bufsize", p.bitrate, *audio, *mp4, str(out)]
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=log)
 
 
@@ -249,7 +260,14 @@ class Cancelled(Exception):
     pass
 
 
-def analyze_stabilization(src, info, p: Params, start, dur, total, progress, stop):
+class Paused(Exception):
+    """Se pulsó «Pausar»: lo hecho se guarda y process_full sigue desde ahí la próxima vez."""
+    def __init__(self, seconds: float = 0.0):
+        super().__init__(seconds)
+        self.seconds = seconds   # hasta dónde está restaurado el vídeo
+
+
+def analyze_stabilization(src, info, p: Params, start, dur, total, progress, stop, pause=None):
     """Pasada 1 de la estabilización: mide el temblor y devuelve una matriz por frame."""
     chain = ",".join([*geometry_filters(info, p),
                       f"scale={stab.ANALYSIS_W}:{stab.ANALYSIS_H}", "format=gray"])
@@ -267,6 +285,8 @@ def analyze_stabilization(src, info, p: Params, start, dur, total, progress, sto
         while len(buf := reader.stdout.read(size)) == size:
             if stop.is_set():
                 raise Cancelled()
+            if pause is not None and pause.is_set():
+                raise Paused()   # aún no se ha restaurado nada de este tramo
             cur = np.frombuffer(buf, np.uint8).reshape(stab.ANALYSIS_H, stab.ANALYSIS_W)
             if prev is not None:
                 motions.append(stab.frame_motion(prev, cur))
@@ -283,15 +303,18 @@ def analyze_stabilization(src, info, p: Params, start, dur, total, progress, sto
 
 
 def process(src, out, p: Params, enhancer=None, start=None, dur=None,
-            side_by_side=False, progress=None, stop: threading.Event | None = None) -> Path:
+            side_by_side=False, progress=None, stop: threading.Event | None = None,
+            pause: threading.Event | None = None, part=False) -> Path:
     """Lectura, IA y escritura en hilos paralelos.
-    progress(fracción, frames_hechos, frames_totales, segundos_restantes, fase)."""
+    progress(fracción, frames_hechos, frames_totales, segundos_restantes, fase).
+    stop = cancelar (borra la salida) · pause = parar guardando lo hecho (lanza Paused)."""
     info = probe(src)
     total = max(1, int((dur or info["duration"] - (start or 0)) * info["fps"]))
     use_ai = enhancer is not None and p.ai_blend > 0
-    cancel = stop or threading.Event()   # botón «Detener»: es de quien llama, aquí solo se lee
+    cancel = stop or threading.Event()   # botón «Cancelar»: es de quien llama, aquí solo se lee
+    pause = pause or threading.Event()   # botón «Pausar»: ídem
     stop = threading.Event()             # parada interna de los hilos de ESTE vídeo
-    mats = (analyze_stabilization(src, info, p, start, dur, total, progress, cancel)
+    mats = (analyze_stabilization(src, info, p, start, dur, total, progress, cancel, pause)
             if p.stabilize > 0 else None)
     wb = color.AutoWhiteBalance(p.auto_wb) if p.auto_wb > 0 else None
     sat = color.Saturation(p.saturation) if p.saturation != 1 else None
@@ -306,7 +329,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
 
     with tempfile.TemporaryFile("w+") as rlog, tempfile.TemporaryFile("w+") as wlog:
         reader = _reader(src, phase1_chain(info, p), start, dur, rlog)
-        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog, gain_db)
+        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog, gain_db, part)
 
         def read_loop():
             while not stop.is_set():
@@ -330,10 +353,10 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                    threading.Thread(target=write_loop, daemon=True)]
         for t in threads:
             t.start()
-        n, t0, cancelled = 0, time.time(), False
+        n, t0, cancelled, paused = 0, time.time(), False, False
         try:
             while (buf := q_in.get()) is not None:
-                if cancel.is_set():
+                if cancel.is_set() or pause.is_set():
                     stop.set()
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
@@ -357,6 +380,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                     progress(min(n / total, 1.0), n, total, max(0, total - n) / rate,
                              "Restaurando")
             cancelled = cancel.is_set() and not write_failed.is_set()
+            paused = pause.is_set() and not cancelled and not write_failed.is_set()
         finally:
             stop.set()
             q_out.put(None)
@@ -373,10 +397,137 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
         if cancelled:
             Path(out).unlink(missing_ok=True)
             raise Cancelled()
+        if paused and rc == 0:
+            raise Paused(n / info["fps"])
         if write_failed.is_set() or rc != 0 or n == 0:
             rlog.seek(0), wlog.seek(0)
             raise RuntimeError(f"FFmpeg falló ({n} frames, código {rc}, escritor cortado: {write_failed.is_set()}):\n{rlog.read()[-800:]}\n{wlog.read()[-800:]}")
     return Path(out)
+
+
+# ---------- Procesar un vídeo entero, con pausa y reanudación ----------
+PART_GOP = 125   # un fotograma clave cada 5 s: si se corta de golpe, se pierden como mucho 5 s
+
+
+def parts_dir(out) -> Path:
+    """Carpeta con los trozos ya restaurados de un vídeo sin terminar."""
+    out = Path(out)
+    return out.with_name(f"{out.stem} (sin terminar)")
+
+
+def saved_params(out) -> Params | None:
+    """Ajustes con los que se empezó un vídeo sin terminar (None si no hay nada a medias)."""
+    f = parts_dir(out) / "ajustes.json"
+    return Params(**json.loads(f.read_text())) if f.exists() else None
+
+
+def _packets(path) -> tuple[int, int]:
+    """(frames de vídeo ENTEROS, frames que anuncia el índice) de un archivo.
+    Si se cortó al escribirlo (apagón, app cerrada), el índice anuncia frames cuyos datos
+    no llegaron a guardarse: no cuentan los marcados como dañados (C) ni los que acabarían
+    después del final del archivo."""
+    r = subprocess.run(["ffprobe", "-v", "quiet", "-select_streams", "v:0",
+                        "-show_entries", "packet=pos,size,flags", "-of", "compact=p=0", str(path)],
+                       capture_output=True, text=True)
+    end = Path(path).stat().st_size
+    good = listed = 0
+    for line in r.stdout.splitlines():
+        pkt = dict(kv.split("=") for kv in line.split("|") if "=" in kv)
+        listed += 1
+        if ("C" not in pkt.get("flags", "C")
+                and pkt.get("pos", "N/A").isdigit() and int(pkt["pos"]) + int(pkt["size"]) <= end):
+            good += 1
+    return good, listed
+
+
+def count_frames(path) -> int:
+    """Frames de vídeo que se pueden leer enteros del archivo."""
+    return _packets(path)[0]
+
+
+def _done_parts(folder: Path, fps: float) -> list[tuple[Path, float]]:
+    """[(trozo, segundos que contiene)]. Los trozos cortados de golpe se «reparan» copiando
+    solo sus frames enteros a un archivo limpio; los vacíos se borran."""
+    parts = []
+    for f in sorted(folder.glob("parte_*.mkv")):
+        good, listed = _packets(f)
+        if good and good < listed:
+            fixed = f.with_suffix(".reparado.mkv")
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(f), "-map", "0",
+                                "-c", "copy", "-frames:v", str(good), "-t", f"{good / fps:.6f}",
+                                str(fixed)], capture_output=True)
+            good = count_frames(fixed) if r.returncode == 0 else 0
+            fixed.replace(f) if good else fixed.unlink(missing_ok=True)
+        if good == 0:
+            f.unlink()
+        else:
+            parts.append((f, good / fps))
+    return parts
+
+
+def _join(parts: list[tuple[Path, float]], out: Path, codec: str) -> None:
+    """Une los trozos sin recomprimir (copia directa). 'outpoint' corta cada trozo justo
+    donde acaba su vídeo, para que el audio no se adelante ni se retrase."""
+    lista = parts[0][0].parent / "lista.txt"
+    lineas = []
+    for f, secs in parts:
+        ruta = str(f).replace("'", "'\\''")
+        lineas += [f"file '{ruta}'", f"outpoint {secs:.6f}"]
+    lista.write_text("\n".join(lineas) + "\n")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista),
+                        "-map", "0", "-c", "copy", "-tag:v", "hvc1" if codec == "hevc" else "avc1",
+                        "-movflags", "+faststart", str(out)],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        Path(out).unlink(missing_ok=True)
+        raise RuntimeError(f"No se pudieron unir los trozos:\n{r.stderr[-800:]}")
+
+
+def process_full(src, out, p: Params, enhancer=None, progress=None,
+                 stop: threading.Event | None = None,
+                 pause: threading.Event | None = None) -> Path:
+    """Restaura el vídeo entero por trozos, para poder pausar y seguir otro día.
+
+    - Cada tramo se guarda en «<salida> (sin terminar)/parte_NNN.mkv».
+    - Pausa (o corte de luz, o app cerrada): los trozos se quedan; la próxima vez se sigue
+      desde el final del último, CON LOS AJUSTES GUARDADOS al empezar (si no, la cinta
+      cambiaría de aspecto a mitad).
+    - Al terminar se unen en «out» y se borra la carpeta. Cancelar la borra también.
+    """
+    out = Path(out)
+    folder = parts_dir(out)
+    if folder.exists() and saved_params(out) is not None:
+        p = saved_params(out)
+    else:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "ajustes.json").write_text(json.dumps(asdict(p), indent=2))
+    info = probe(src)
+    parts = _done_parts(folder, info["fps"])
+    done = sum(secs for _, secs in parts)
+    remaining = info["duration"] - done
+    if remaining * info["fps"] >= 1:   # queda al menos un frame
+        part = folder / f"parte_{len(parts) + 1:03d}.mkv"
+        cb = None
+        if progress:
+            total_all = info["duration"] * info["fps"]
+            before = done * info["fps"]
+            cb = lambda f, n, tot, eta, phase: progress(
+                min((before + n) / total_all, 1.0), int(before + n), int(total_all), eta,
+                phase if not parts else f"{phase} (reanudado en {position_label(done)})")
+        try:
+            process(src, part, p, enhancer, start=done if parts else None, progress=cb,
+                    stop=stop, pause=pause, part=True)
+        except Cancelled:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        except Paused as e:
+            raise Paused(done + e.seconds) from None
+        parts = _done_parts(folder, info["fps"])
+    if progress:
+        progress(1.0, 0, 0, 0, "Uniendo los trozos")
+    _join(parts, out, p.codec)
+    shutil.rmtree(folder, ignore_errors=True)
+    return out
 
 
 # ---------- Fotogramas sueltos ----------

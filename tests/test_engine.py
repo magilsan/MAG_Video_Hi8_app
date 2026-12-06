@@ -155,3 +155,66 @@ def test_igualar_volumen_de_dos_cintas(tmp_path, monkeypatch):
     assert niveles[0] == pytest.approx(eng.TARGET_LUFS, abs=1)
     assert niveles[1] == pytest.approx(niveles[0], abs=0.5)   # ¡ya suenan igual!
     assert (tmp_path / "volumen.json").exists()               # medidas guardadas en caché
+
+
+# ---------- Pausar y seguir otro día ----------
+def _pausar_a_los(frames, pause):
+    """Función de progreso que pulsa «Pausar» cuando se llevan 'frames' frames."""
+    return lambda f, n, tot, eta, phase: pause.set() if n >= frames else None
+
+
+def test_pausar_y_reanudar(video, tmp_path):
+    out = tmp_path / "cinta_restaurado.mp4"
+    p = eng.Params(ai_blend=0, auto_wb=0.5, audio_denoise=10)
+    pause = threading.Event()
+    with pytest.raises(eng.Paused) as e:
+        eng.process_full(video, out, p, progress=_pausar_a_los(20, pause), pause=pause)
+    assert 0.5 < e.value.seconds < 2.5            # se paró a mitad
+    assert not out.exists()                        # aún no está terminado…
+    assert list(eng.parts_dir(out).glob("parte_*.mkv"))   # …pero lo hecho se guarda
+
+    pause.clear()                                  # otro día: «Procesar» otra vez
+    eng.process_full(video, out, eng.Params(ai_blend=0, contrast=2), pause=pause)
+    assert eng.count_frames(out) == 75             # 3 s × 25 fps: ni falta ni sobra ninguno
+    s = probe_streams(out)
+    assert float(s["audio"]["duration"]) == pytest.approx(3, abs=0.1)
+    assert not eng.parts_dir(out).exists()         # los trozos se borran al unirlos
+
+
+def test_reanudar_usa_los_ajustes_del_principio(video, tmp_path):
+    """Si no, la cinta cambiaría de aspecto a mitad."""
+    out = tmp_path / "cinta_restaurado.mp4"
+    pause = threading.Event()
+    with pytest.raises(eng.Paused):
+        eng.process_full(video, out, eng.Params(ai_blend=0, contrast=1.3),
+                         progress=_pausar_a_los(20, pause), pause=pause)
+    assert eng.saved_params(out).contrast == 1.3
+
+
+def test_cancelar_borra_los_trozos(video, tmp_path):
+    out = tmp_path / "cinta_restaurado.mp4"
+    pause, stop = threading.Event(), threading.Event()
+    with pytest.raises(eng.Paused):
+        eng.process_full(video, out, eng.Params(ai_blend=0),
+                         progress=_pausar_a_los(20, pause), pause=pause)
+    pause.clear()
+    with pytest.raises(eng.Cancelled):
+        eng.process_full(video, out, eng.Params(ai_blend=0),
+                         progress=_pausar_a_los(10, stop), stop=stop)
+    assert not eng.parts_dir(out).exists() and not out.exists()
+
+
+def test_trozo_cortado_de_golpe_se_aprovecha(video, tmp_path):
+    """Simula un apagón: el trozo a medias se lee hasta donde llegó y se sigue desde ahí."""
+    out = tmp_path / "cinta_restaurado.mp4"
+    eng.process_full(video, out, eng.Params(ai_blend=0))
+    folder = eng.parts_dir(out)
+    folder.mkdir()
+    (folder / "ajustes.json").write_text('{"ai_blend": 0}')
+    cortado = folder / "parte_001.mkv"
+    datos = (tmp_path / "entero.mp4")
+    eng.process(video, datos, eng.Params(ai_blend=0), part=True)
+    cortado.write_bytes(datos.read_bytes()[: datos.stat().st_size * 2 // 3])  # «se fue la luz»
+    out.unlink()
+    eng.process_full(video, out, eng.Params(ai_blend=0))
+    assert eng.count_frames(out) == 75
