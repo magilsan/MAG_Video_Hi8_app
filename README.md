@@ -178,7 +178,8 @@ recomprime en AAC a 192 kbps (calidad de sobra para una cinta).
 - **Copiar al Mac antes de procesar** (activada): si el vídeo está en un disco externo, se
   copia primero al Mac (más fiable) y la copia se borra al terminar. Necesita espacio libre
   (el tamaño del vídeo + 10 GB).
-- **Carpeta de salida**: dónde se guardan los vídeos restaurados.
+- **Carpeta de salida**: dónde se guardan los vídeos restaurados. Puede estar en un disco
+  externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)).
 
 ### Pausar y seguir otro día
 Una cinta de una hora con IA tarda horas. No hace falta hacerla de una vez:
@@ -199,7 +200,8 @@ Lo que debes saber:
   al volver a procesar sigue desde el último trozo guardado (como mucho se repiten unos
   segundos).
 - En un lote, los vídeos **ya restaurados se saltan** (el mensaje final los lista). Para
-  repetir uno, borra antes su archivo `…_restaurado.mp4`.
+  repetir uno, borra antes su archivo `…_restaurado.mp4`. Ojo: solo se miran los que están
+  **en la carpeta de salida**; si lo has movido a otro sitio, se vuelve a restaurar.
 - En la unión, el ajuste automático de color y exposición vuelve a empezar: puede notarse
   un cambio muy leve de tono durante un segundo.
 
@@ -242,7 +244,26 @@ Medido en un MacBook con M3 y una cinta de **57 minutos**:
 | HEVC 8M | ~3,5 GB |
 
 Durante el procesado, la app copia al Mac los vídeos de discos externos (otros ~3–4 GB
-por cinta, temporales).
+por cinta, temporales). Mientras un vídeo está a medias, sus trozos ocupan lo mismo que el
+vídeo final; al terminar, durante un momento están los dos (trozos + final) y luego los
+trozos se borran.
+
+### Guardar los restaurados en un disco externo
+Si el Mac se queda sin espacio, **no muevas a mano los vídeos restaurados**: pon como
+**Carpeta de salida** una carpeta de un disco externo, por ejemplo
+`/Volumes/MiDisco/Hi8 restaurados`. Para no escribir la ruta a mano: en el Finder, clic
+derecho sobre la carpeta, mantén pulsada la tecla **Opción (⌥)** y elige **«Copiar … como
+nombre de ruta»**; luego pégala en la casilla con **⌘V**.
+
+- Los vídeos se guardan directamente allí y **no ocupan el Mac**.
+- El programa ve cuáles están ya hechos y **no los repite**. Si en cambio mueves un
+  restaurado fuera de la carpeta de salida y vuelves a poner esa cinta en la lista, la
+  restaurará **otra vez desde cero** (horas de trabajo repetido).
+- Los trozos de un vídeo pausado también se guardan en el disco externo: **no lo
+  desconectes** mientras procesa. Si se desconecta, vuelve a conectarlo y pulsa «Procesar»:
+  sigue desde el último trozo guardado.
+- Usa un disco con formato **APFS o Mac OS Plus**. Los formateados en **FAT32** no admiten
+  archivos de más de 4 GB y una cinta restaurada suele pasar de ese tamaño.
 
 ---
 
@@ -340,6 +361,7 @@ vez que se reproduce.
 | Pulsé «Procesar» y dice que el vídeo «ya estaba restaurado» | Para no repetir trabajo se salta. Si quieres rehacerlo con otros ajustes, borra antes su `…_restaurado.mp4` |
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
+| El Mac se queda sin espacio con los restaurados | Pon la carpeta de salida en un disco externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)) |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
 ### En el resultado
