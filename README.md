@@ -366,6 +366,7 @@ vez que se reproduce.
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
 | El Mac se queda sin espacio con los restaurados | Pon la carpeta de salida en un disco externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)) |
+| «No se pudieron unir los trozos» con la ruta de salida entre comillas (`'/Volumes/…'`) | Corregido: la app ya quita las comillas y avisa si la carpeta no empieza por `/` o `~`. Antes los trozos acababan en una carpeta llamada `'` dentro del programa |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
 ### En el resultado

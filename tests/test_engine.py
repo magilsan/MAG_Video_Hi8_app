@@ -1,5 +1,6 @@
 """Tests del motor (hi8_engine.py): análisis, filtros y procesado completo."""
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -217,4 +218,18 @@ def test_trozo_cortado_de_golpe_se_aprovecha(video, tmp_path):
     cortado.write_bytes(datos.read_bytes()[: datos.stat().st_size * 2 // 3])  # «se fue la luz»
     out.unlink()
     eng.process_full(video, out, eng.Params(ai_blend=0))
+    assert eng.count_frames(out) == 75
+
+
+def test_unir_trozos_con_ruta_relativa_y_comillas(video, tmp_path, monkeypatch):
+    """Caso real: la salida quedó en «'/Volumes/…'» (relativa, con comillas) y al unir
+    ffmpeg no encontraba los trozos. Ahora la lista lleva rutas absolutas."""
+    monkeypatch.chdir(tmp_path)
+    out = Path("'carpeta'") / "cinta_restaurado.mp4"
+    out.parent.mkdir()
+    pause = threading.Event()
+    with pytest.raises(eng.Paused):
+        eng.process_full(video, out, eng.Params(ai_blend=0), progress=_pausar_a_los(20, pause), pause=pause)
+    pause.clear()
+    eng.process_full(video, out, eng.Params(ai_blend=0), pause=pause)
     assert eng.count_frames(out) == 75

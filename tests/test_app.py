@@ -95,6 +95,21 @@ def test_recoger_rutas(video, tmp_path):
         app.collect(str(tmp_path / "no_existe.mp4"))
 
 
+def test_limpiar_ruta_quita_comillas():
+    """Al arrastrar una carpeta al Terminal, macOS la pone entre comillas."""
+    assert app.clean_path(" '/Volumes/Disco 2T /Hi8' \n") == Path("/Volumes/Disco 2T /Hi8")
+    assert app.clean_path('"~/Vídeos"') == Path.home() / "Vídeos"
+    assert app.clean_path("  ") is None
+
+
+def test_carpeta_de_salida_relativa_da_error(video, tmp_path, monkeypatch):
+    """Una ruta que no empieza por / o ~ acabaría dentro de la carpeta del programa."""
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(app.gr.Error):
+        app.run_batch(str(video), "Volumes/Disco", False, *SIN_IA, progress=lambda f, desc="": None)
+    assert not (tmp_path / "Volumes").exists()
+
+
 def test_lista_de_resultados_es_texto():
     assert app.file_list([Path("/x/a_restaurado.mp4")]) == "\n- a_restaurado.mp4"
 

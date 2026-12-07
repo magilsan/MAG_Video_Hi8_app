@@ -130,12 +130,15 @@ def choose_videos(paths):
     return "\n".join(lines)
 
 
+def clean_path(text) -> Path | None:
+    """Ruta escrita o pegada por el usuario → Path. Quita espacios y comillas de los
+    extremos: al arrastrar una carpeta al Terminal, macOS la pone entre comillas."""
+    text = (text or "").strip().strip("'\"")
+    return Path(text).expanduser() if text else None
+
+
 def collect(paths) -> list[Path]:
-    out = []
-    for line in (paths or "").splitlines():
-        line = line.strip().strip("'\"")
-        if line:
-            out.append(Path(line).expanduser())
+    out = [p for p in map(clean_path, (paths or "").splitlines()) if p]
     missing = [str(p) for p in out if not p.exists()]
     if missing:
         raise gr.Error("No existe: " + ", ".join(missing))
@@ -261,7 +264,9 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     if not srcs:
         raise gr.Error("Selecciona al menos un vídeo")
     p = make_params(*controls)
-    dest = Path(out_dir or DEFAULT_OUT).expanduser()
+    dest = clean_path(out_dir) or DEFAULT_OUT
+    if not dest.is_absolute():   # sin esto, «'/Volumes/…» acababa en una carpeta «'» del proyecto
+        raise gr.Error(f"La carpeta de salida debe empezar por / o ~ (está escrito: {out_dir})")
     dest.mkdir(parents=True, exist_ok=True)
     STOP.clear()
     PAUSE.clear()
@@ -343,7 +348,7 @@ def file_list(paths: list[Path]) -> str:
 
 def open_folder(folder):
     """Abre la carpeta en el Finder."""
-    path = Path(folder or DEFAULT_OUT).expanduser()
+    path = clean_path(folder) or DEFAULT_OUT
     path.mkdir(parents=True, exist_ok=True)
     subprocess.run(["open", str(path)], check=False)
 

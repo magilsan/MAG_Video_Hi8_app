@@ -478,7 +478,8 @@ def _join(parts: list[tuple[Path, float]], out: Path, codec: str) -> None:
     lista = parts[0][0].parent / "lista.txt"
     lineas = []
     for f, secs in parts:
-        ruta = str(f).replace("'", "'\\''")
+        # ruta absoluta: ffmpeg busca las relativas junto a lista.txt, no donde estamos
+        ruta = str(f.resolve()).replace("'", "'\\''")
         lineas += [f"file '{ruta}'", f"outpoint {secs:.6f}"]
     lista.write_text("\n".join(lineas) + "\n")
     r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista),
