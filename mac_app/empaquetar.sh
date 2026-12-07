@@ -6,12 +6,15 @@ cd "${0:A:h:h}"                                   # carpeta del proyecto
 
 NOMBRE="MAG Restauracion Hi8"
 VERSION=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
-APP="dist/$NOMBRE.app"
+# Se construye en una carpeta temporal FUERA de Documentos: si Documentos se sincroniza con
+# iCloud Drive, iCloud añade sus marcas (FinderInfo…) a la app y la firma falla.
+OBRA=$(mktemp -d)
+trap 'rm -rf "$OBRA"' EXIT                        # borrarla al acabar, pase lo que pase
+APP="$OBRA/$NOMBRE.app"
 C="$APP/Contents"
 
-echo "▶ Creando $APP (versión $VERSION)"
-rm -rf "$APP" "dist/$NOMBRE.zip" "dist/paquete"
-mkdir -p "$C/MacOS" "$C/Resources/app/perfiles"
+echo "▶ Creando dist/$NOMBRE.app (versión $VERSION)"
+mkdir -p dist "$C/MacOS" "$C/Resources/app/perfiles"
 
 # 1. Código del programa (solo lo necesario: nada de tests, .venv ni git)
 cp hi8_*.py pyproject.toml uv.lock README.md "$C/Resources/app/"   # README = manual de la pestaña Ayuda
@@ -23,7 +26,7 @@ cp mac_app/lanzador "$C/MacOS/MAG-Restauracion-Hi8"
 chmod +x "$C/MacOS/MAG-Restauracion-Hi8" "$C/Resources/arrancar.sh"
 
 # 3. Icono: PNG de 1024 px -> todos los tamaños que pide macOS -> .icns
-ICONSET="dist/AppIcon.iconset"
+ICONSET="$OBRA/AppIcon.iconset"
 rm -rf "$ICONSET" && mkdir -p "$ICONSET"
 uv run --quiet python mac_app/crear_icono.py "$ICONSET/icon_512x512@2x.png"
 for t in 16 32 128 256 512; do
@@ -62,12 +65,15 @@ xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 
 # 6. El .zip lleva una carpeta con la app y el manual como página web
-PAQUETE="dist/paquete/$NOMBRE"
+PAQUETE="$OBRA/paquete/$NOMBRE"
 mkdir -p "$PAQUETE"
 ditto --norsrc --noextattr "$APP" "$PAQUETE/$NOMBRE.app"
 uv run --quiet python hi8_manual.py "$PAQUETE/Manual de uso.html"
+rm -rf "dist/$NOMBRE.app" "dist/$NOMBRE.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$PAQUETE" "dist/$NOMBRE.zip"   # sin atributos ocultos (archivos ._)
-rm -rf "dist/paquete"
+
+# 7. Copia de la app en dist/ para probarla en este Mac
+ditto "$APP" "dist/$NOMBRE.app"
 
 echo "✅ Listo:"
 ls -lh "dist/$NOMBRE.zip" | awk '{print "   " $5 "  " $9 " " $10 " " $11 " " $12}'
