@@ -134,3 +134,22 @@ def test_lote_pausar_y_seguir(video, tmp_path, monkeypatch):
     # Una tercera vez no repite nada: los dos ya están hechos
     estado = app.run_full(rutas, str(salida), False, *SIN_IA, progress=lambda f, desc="": None)
     assert "nada pendiente" in estado and "no se repiten (2)" in estado
+
+
+# ---------- Panel de progreso ----------
+def test_panel_de_progreso():
+    ahora = 1_800_000_000
+    texto = app.live_text("[2/3] cinta5.mp4", "Restaurando", 0.62, 54000, 87500, 6.3,
+                          eta=5700, started=ahora - 7800, batch=0.54, now=ahora)
+    assert "cinta5.mp4" in texto and "62 %" in texto
+    assert "54.000 de 87.500" in texto and "6,3 por segundo" in texto
+    hora_fin = app.time.strftime("%H:%M", app.time.localtime(ahora + 5700))
+    assert f"terminará hacia las {hora_fin}" in texto
+    assert "Actualizado a las" in texto     # se ve que sigue vivo
+
+
+def test_el_panel_guarda_el_resultado_final(video, tmp_path, monkeypatch):
+    """Si la página perdió la conexión, al recargarla el panel muestra cómo acabó."""
+    monkeypatch.setattr(app, "notify", lambda msg: None)
+    estado = app.run_full(str(video), str(tmp_path), False, *SIN_IA, progress=lambda f, desc="": None)
+    assert "Terminado" in estado and app.LIVE["text"] == estado

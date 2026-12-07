@@ -127,7 +127,7 @@ procesándose, se interrumpe.
 | Pestaña | Qué hace |
 |---|---|
 | **▶ Preview (15 s)** | Procesa 15 segundos del **primer** vídeo y los muestra lado a lado |
-| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con una barra de progreso (vídeo, fase, frames y tiempo que queda). **⏸ Pausar** lo para **guardando lo hecho**: vuelve a pulsar «Procesar» y sigue donde se quedó (ver [Pausar y seguir otro día](#pausar-y-seguir-otro-día)). **⏹ Cancelar** lo para y **borra** lo que llevaba el vídeo en curso. **📂 Abrir carpeta de salida** la muestra en el Finder |
+| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con un panel de progreso (vídeo, fase, barra, frames por segundo, tiempo que queda y **hora a la que terminará**; se actualiza solo cada 2 s, aunque recargues la página). **⏸ Pausar** lo para **guardando lo hecho**: vuelve a pulsar «Procesar» y sigue donde se quedó (ver [Pausar y seguir otro día](#pausar-y-seguir-otro-día)). **⏹ Cancelar** lo para y **borra** lo que llevaba el vídeo en curso. **📂 Abrir carpeta de salida** la muestra en el Finder |
 | **📸 Guardar fotograma** | Guarda una imagen JPG del momento indicado, original o restaurada |
 
 ---
@@ -303,9 +303,11 @@ vez que se reproduce.
 **Al procesar varias cintas**
 - Todas las cintas de una tanda usan **los mismos ajustes**. Agrupa en una tanda las cintas
   parecidas (misma época, misma cámara) o procesa una por una con su perfil.
-- Procesa **de noche**: deja el Mac **enchufado** y evita que se duerma
-  (**Ajustes del Sistema → Batería → Opciones** → «Evitar el reposo automático con la
-  pantalla apagada»).
+- Procesa **de noche**: deja el Mac **enchufado** y **con la tapa abierta**. Mientras procesa,
+  la app impide que el Mac se duerma por no usarlo (puedes bajar el brillo del todo o
+  bloquear la pantalla con **⌃ Control + ⌘ + Q**). Pero **si cierras la tapa del portátil,
+  el Mac se duerme y el proceso se para** hasta que la abras: ningún programa puede
+  evitarlo (salvo con una pantalla externa conectada).
 - Haz tandas de **2–3 cintas** con IA y revisa los resultados antes de seguir.
 - Activa las notificaciones para enterarte de cuándo acaba: **Ajustes del Sistema →
   Notificaciones → Editor de Scripts**.
@@ -357,7 +359,9 @@ vez que se reproduce.
 | Va muy lento | IA a 360, o ai_blend 0 para no usar IA |
 | La primera vez con IA tarda más | Descarga el modelo de IA (5 MB), solo una vez |
 | No llega el aviso al terminar | Activa las notificaciones de **Editor de Scripts** |
-| El Mac se durmió y se paró | Evita el reposo (ver [Consejos](#8-consejos-de-uso)) y vuelve a pulsar «Procesar»: sigue donde se quedó |
+| De noche avanzó muy poco | Casi seguro se **cerró la tapa** y el Mac se durmió (el proceso se para, no se pierde nada). Déjala abierta (ver [Consejos](#8-consejos-de-uso)) |
+| No veo el progreso en la página | El panel se actualiza solo cada 2 s y dice «Actualizado a las…». Si no cambia, recarga la página (⌘R) y vuelve a la pestaña **⚙ Procesar**: el proceso sigue aunque se corte la conexión |
+| El Mac se durmió y se paró | Abre la tapa o despiértalo: sigue solo. Si se cerró la app, vuelve a pulsar «Procesar»: sigue donde se quedó |
 | Pulsé «Procesar» y dice que el vídeo «ya estaba restaurado» | Para no repetir trabajo se salta. Si quieres rehacerlo con otros ajustes, borra antes su `…_restaurado.mp4` |
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |

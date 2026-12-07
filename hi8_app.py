@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import gradio as gr
@@ -29,6 +30,9 @@ CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "
 _enhancer = None
 STOP = threading.Event()    # botón «Cancelar»: tira lo que lleva el vídeo en curso
 PAUSE = threading.Event()   # botón «Pausar»: guarda lo hecho para seguir otro día
+# Texto del panel de progreso. Lo escribe el proceso y la página lo pide cada 2 s
+# (gr.Timer): así se ve aunque la conexión se corte o se recargue la página.
+LIVE = {"text": ""}
 
 
 def notify(message: str) -> None:
@@ -214,7 +218,41 @@ def run_preview(paths, start, *controls, progress=gr.Progress()):
 STATUS_HINT = "*Aquí verás el progreso: vídeo, fase, frames y tiempo que queda.*"
 
 
+def live_text(label: str, phase: str, frac: float, n: int, tot: int, fps: float,
+              eta: float, started: float, batch: float, now: float | None = None) -> str:
+    """Panel de progreso: vídeo, fase, barra, frames, velocidad y hora a la que acabará."""
+    now = now or time.time()
+    bar = "█" * round(frac * 24) + "░" * (24 - round(frac * 24))
+    lines = [f"### ⚙ Procesando {label}",
+             f"**{phase}** `{bar}` **{frac * 100:.0f} %**"]
+    if tot:
+        lines.append(f"- Frames: {n:,} de {tot:,}".replace(",", ".")
+                     + (f" · {fps:.1f} por segundo".replace(".", ",") if fps else ""))
+        fin = time.strftime("%H:%M", time.localtime(now + eta))
+        lines.append(f"- Lleva {fmt_eta(now - started)} · queda ~{fmt_eta(eta)} · "
+                     f"**este vídeo terminará hacia las {fin}**")
+    lines.append(f"- Lote: {batch * 100:.0f} % del total")
+    lines.append("\n💡 No cierres la tapa del portátil: el Mac se dormiría y el proceso se pararía.")
+    lines.append(f"\n_Actualizado a las {time.strftime('%H:%M:%S', time.localtime(now))}_")
+    return "\n".join(lines)
+
+
 def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
+    """Lo que hace el botón «Procesar»: el lote, con el Mac despierto y el panel al día."""
+    # caffeinate -i: macOS no se duerme por inactividad mientras procesa
+    # (-w: se acaba solo si la app se cierra). Cerrar la tapa del portátil sí lo duerme.
+    awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+    try:
+        LIVE["text"] = run_batch(paths, out_dir, copy_external, *controls, progress=progress)
+    except Exception as e:
+        LIVE["text"] = f"❌ **Error:** {e}"
+        raise
+    finally:
+        awake.terminate()
+    return LIVE["text"]
+
+
+def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     """Procesa los vídeos uno tras otro. Se puede pausar y seguir otro día:
     - vídeo con una carpeta «(sin terminar)» → sigue donde se quedó, con sus ajustes;
     - vídeo ya restaurado → se salta (para repetirlo, borra el restaurado);
@@ -227,6 +265,7 @@ def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     dest.mkdir(parents=True, exist_ok=True)
     STOP.clear()
     PAUSE.clear()
+    LIVE["text"] = "### ⚙ Empezando…"
     done, skipped, notes = [], [], []
     for i, src in enumerate(srcs):
         out = dest / f"{src.stem}_restaurado.mp4"
@@ -241,14 +280,25 @@ def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
         p_video = saved or p
         enh = get_enhancer() if p_video.ai_blend > 0 else None
 
-        def cb(f, n, tot, eta, phase, i=i, label=label):
+        started = time.time()
+        speed = {}   # por fase: (hora, frames) de la primera medida, para la velocidad
+
+        def cb(f, n, tot, eta, phase, i=i, label=label, started=started, speed=speed):
             frames = f": {n}/{tot} frames · quedan {fmt_eta(eta)}" if tot else "…"
-            progress((i + f) / len(srcs), desc=f"{label} · {phase}{frames}")
+            batch = (i + f) / len(srcs)
+            progress(batch, desc=f"{label} · {phase}{frames}")
+            t0, n0 = speed.setdefault(phase, (time.time(), n))
+            fps = (n - n0) / (time.time() - t0) if time.time() > t0 + 5 else 0
+            LIVE["text"] = live_text(label, phase, f, n, tot, fps, eta, started, batch)
+
+        def copying(f, desc, label=label):
+            progress(f, desc=desc)
+            LIVE["text"] = f"### ⚙ Procesando {label}\n{desc}"
 
         work = src
         try:
             if copy_external and is_external(src):
-                work = copy_local(src, progress, label)
+                work = copy_local(src, copying, label)
             eng.process_full(work, out, p_video, enh, progress=cb, stop=STOP, pause=PAUSE)
         except eng.Paused as e:
             notify(f"En pausa: {src.name}")
@@ -392,9 +442,9 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                         btn_stop = gr.Button("⏹ Cancelar (borra lo de este vídeo)", variant="stop", scale=1)
                     copy_external = gr.Checkbox(True, label="Copiar al Mac antes de procesar los vídeos de "
                                                 "discos externos (más fiable; la copia se borra al terminar)")
-                    # La barra de progreso de Gradio se dibuja ENCIMA de la caja de resultado.
-                    # Si la caja está vacía mide 0 px y la barra no se ve: por eso tiene altura mínima.
+                    # Panel de progreso (ver LIVE). Altura mínima para que no «salte» al cambiar.
                     status = gr.Markdown(STATUS_HINT, min_height=110, container=True, padding=True)
+                    timer = gr.Timer(2)   # cada 2 s la página pide el estado del proceso
                     btn_open = gr.Button("📂 Abrir carpeta de salida", size="sm")
 
                 with gr.Tab("📸 Guardar fotograma"):
@@ -423,7 +473,10 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
     btn_save.click(save_profile, [profile_name, *controls], profile)
     btn_suggest.click(run_suggest, [paths], [*controls, suggestion])
     btn_prev.click(run_preview, [paths, start, *controls], preview)
-    btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="full")
+    # La barra de Gradio se oculta: tapaba el panel, que ya muestra el progreso y se
+    # actualiza solo cada 2 s (sigue funcionando aunque se corte la conexión).
+    btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="hidden")
+    timer.tick(lambda: LIVE["text"] or gr.update(), None, status, show_progress="hidden", queue=False)
     btn_open.click(open_folder, out_dir, None)
     btn_pause.click(lambda: PAUSE.set(), None, None, queue=False)
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
