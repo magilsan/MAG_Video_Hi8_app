@@ -368,6 +368,7 @@ vez que se reproduce.
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
 | El Mac se queda sin espacio con los restaurados | Pon la carpeta de salida en un disco externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)) |
+| La app no arranca: el Terminal se queda en «Abriendo…» y no se abre el navegador | iCloud ha subido a la nube los archivos del programa para liberar espacio («Optimizar almacenamiento»). Si la carpeta del programa está en Documentos o Escritorio con iCloud, su entorno de Python debe estar en `.venv.nosync` (iCloud no toca lo que acaba en `.nosync`): borra `.venv` y ejecuta `uv venv .venv.nosync && ln -s .venv.nosync .venv && uv sync`. La app empaquetada (.app) no tiene este problema |
 | «No se pudieron unir los trozos» con la ruta de salida entre comillas (`'/Volumes/…'`) | Corregido: la app ya quita las comillas y avisa si la carpeta no empieza por `/` o `~`. Antes los trozos acababan en una carpeta llamada `'` dentro del programa |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
