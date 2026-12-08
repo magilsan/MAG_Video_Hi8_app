@@ -6,8 +6,7 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Entorno virtual: uv lo regenera con `uv sync` a partir de uv.lock.
-# Vive en «.venv.nosync» (iCloud no sincroniza lo que acaba en .nosync) y «.venv» es un enlace.
+# Entorno virtual: uv lo regenera con `uv sync` a partir de uv.lock
 .venv
 .venv.nosync/
 

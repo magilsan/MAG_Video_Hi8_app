@@ -35,13 +35,13 @@ Solo la primera vez:
 2. Instala [uv](https://docs.astral.sh/uv/): `curl -LsSf https://astral.sh/uv/install.sh | sh`
 3. Instala las librerías del programa:
    ```bash
-   cd ~/Documents/MAG_Video_Hi8_app && uv sync
+   cd ~/Proyectos/MAG_Video_Hi8_app && uv sync
    ```
 
 ### Opción B — En otro Mac, como aplicación
 1. En el Mac del proyecto, crea la app:
    ```bash
-   cd ~/Documents/MAG_Video_Hi8_app && zsh mac_app/empaquetar.sh
+   cd ~/Proyectos/MAG_Video_Hi8_app && zsh mac_app/empaquetar.sh
    ```
    Se genera `dist/MAG Restauracion Hi8.zip` (unos 170 KB).
 2. Pásalo al otro Mac (AirDrop, USB, correo…) y haz doble clic en el `.zip`. Aparece una
@@ -70,7 +70,7 @@ Aplicaciones. Los perfiles guardados se conservan.
 **Abrir** (cualquiera de estas formas):
 - Doble clic en **MAG-Restauracion Hi8.command** en el Escritorio (este Mac).
 - Doble clic en **MAG Restauracion Hi8** en Aplicaciones (otro Mac).
-- Desde la Terminal: `cd ~/Documents/MAG_Video_Hi8_app && uv run hi8_app.py`
+- Desde la Terminal: `cd ~/Proyectos/MAG_Video_Hi8_app && uv run hi8_app.py`
 
 Se abre una **ventana de Terminal** y, unos segundos después, el programa en el
 **navegador**. Si el navegador no se abre solo, entra en **http://127.0.0.1:7860**.
@@ -368,7 +368,7 @@ vez que se reproduce.
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
 | El Mac se queda sin espacio con los restaurados | Pon la carpeta de salida en un disco externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)) |
-| La app no arranca: el Terminal se queda en «Abriendo…» y no se abre el navegador | iCloud ha subido a la nube los archivos del programa para liberar espacio («Optimizar almacenamiento»). Si la carpeta del programa está en Documentos o Escritorio con iCloud, su entorno de Python debe estar en `.venv.nosync` (iCloud no toca lo que acaba en `.nosync`): borra `.venv` y ejecuta `uv venv .venv.nosync && ln -s .venv.nosync .venv && uv sync`. La app empaquetada (.app) no tiene este problema |
+| La app no arranca: el Terminal se queda en «Abriendo…» y no se abre el navegador | iCloud ha dejado en la nube los archivos del programa para liberar espacio («Optimizar almacenamiento»). Por eso el programa vive en `~/Proyectos`, que iCloud no sincroniza: **no lo pongas en Documentos ni en el Escritorio**. Si aun así pasa, borra la carpeta `.venv` y ejecuta `uv sync`. La app empaquetada (.app) no tiene este problema |
 | «No se pudieron unir los trozos» con la ruta de salida entre comillas (`'/Volumes/…'`) | Corregido: la app ya quita las comillas y avisa si la carpeta no empieza por `/` o `~`. Antes los trozos acababan en una carpeta llamada `'` dentro del programa |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
 
@@ -395,7 +395,7 @@ vez que se reproduce.
 | Vídeos restaurados | `~/Desktop/Videos HI8/restaurados/` (o la carpeta que elijas) |
 | Vídeos a medias (pausados) | carpeta «…_restaurado (sin terminar)» junto a los restaurados (se borra sola al terminar) |
 | Fotogramas | `~/Desktop/Videos HI8/fotogramas/` (o la carpeta que elijas) |
-| Perfiles (este Mac) | `~/Documents/MAG_Video_Hi8_app/perfiles/` |
+| Perfiles (este Mac) | `~/Proyectos/MAG_Video_Hi8_app/perfiles/` |
 | Perfiles (app en otro Mac) | `~/Library/Application Support/MAG-Restauracion-Hi8/perfiles/` |
 | Modelo de IA y medidas de volumen | `~/.cache/hi8/` |
 | Copias temporales de discos externos | `~/.cache/hi8/copias/` (se borran solas) |
