@@ -95,6 +95,22 @@ def test_recoger_rutas(video, tmp_path):
         app.collect(str(tmp_path / "no_existe.mp4"))
 
 
+def test_elegir_carpeta(monkeypatch):
+    """La ventana del Mac empieza en la carpeta actual y devuelve la elegida sin «/» final."""
+    llamadas = []
+    def falso(cmd, **k):
+        llamadas.append(cmd)
+        return Resultado(0, "/Volumes/Disco 2T /Hi8/\n")
+    monkeypatch.setattr(app.subprocess, "run", falso)
+    assert app.choose_folder("'/Volumes/Disco 2T '") == "/Volumes/Disco 2T /Hi8"
+    assert llamadas[0][-1] == "/Volumes/Disco 2T "
+
+
+def test_elegir_carpeta_cancelado_no_cambia_nada(monkeypatch):
+    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: Resultado(1))
+    assert app.choose_folder("/x") == app.gr.update()
+
+
 def test_limpiar_ruta_quita_comillas():
     """Al arrastrar una carpeta al Terminal, macOS la pone entre comillas."""
     assert app.clean_path(" '/Volumes/Disco 2T /Hi8' \n") == Path("/Volumes/Disco 2T /Hi8")

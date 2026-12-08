@@ -178,7 +178,8 @@ recomprime en AAC a 192 kbps (calidad de sobra para una cinta).
 - **Copiar al Mac antes de procesar** (activada): si el vídeo está en un disco externo, se
   copia primero al Mac (más fiable) y la copia se borra al terminar. Necesita espacio libre
   (el tamaño del vídeo + 10 GB).
-- **Carpeta de salida**: dónde se guardan los vídeos restaurados. Puede estar en un disco
+- **Carpeta de salida**: dónde se guardan los vídeos restaurados. Pulsa **📁 Elegir
+  carpeta…** para escogerla en la ventana del Mac (también se puede escribir). Puede estar en un disco
   externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)).
 
 ### Pausar y seguir otro día
@@ -251,9 +252,9 @@ trozos se borran.
 ### Guardar los restaurados en un disco externo
 Si el Mac se queda sin espacio, **no muevas a mano los vídeos restaurados**: pon como
 **Carpeta de salida** una carpeta de un disco externo, por ejemplo
-`/Volumes/MiDisco/Hi8 restaurados`. Para no escribir la ruta a mano: en el Finder, clic
-derecho sobre la carpeta, mantén pulsada la tecla **Opción (⌥)** y elige **«Copiar … como
-nombre de ruta»**; luego pégala en la casilla con **⌘V**.
+`/Volumes/MiDisco/Hi8 restaurados`. Lo más fácil: pulsa **📁 Elegir carpeta…** junto a la
+casilla y, en la ventana del Mac, busca el disco en la barra lateral (apartado
+«Ubicaciones») y elige la carpeta. Con **Nueva carpeta** puedes crearla ahí mismo.
 
 - Los vídeos se guardan directamente allí y **no ocupan el Mac**.
 - El programa ve cuáles están ya hechos y **no los repite**. Si en cambio mueves un
@@ -321,6 +322,7 @@ vez que se reproduce.
   **Restaurado** aplica tus ajustes (menos la estabilización).
 - Se guardan en `~/Desktop/Videos HI8/fotogramas/` con el nombre de la cinta y la posición,
   por ejemplo `21-261123_115131_00h10m00s.jpg`.
+  Para guardarlos en otra carpeta, pulsa **📁 Elegir carpeta…** a su lado.
 
 ---
 

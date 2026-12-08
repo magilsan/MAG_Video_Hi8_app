@@ -130,6 +130,29 @@ def choose_videos(paths):
     return "\n".join(lines)
 
 
+FOLDER_SCRIPT = """
+on run argv
+    activate
+    try
+        set inicio to POSIX file (item 1 of argv) as alias
+    on error
+        set inicio to path to desktop folder
+    end try
+    return POSIX path of (choose folder with prompt "Elige la carpeta" default location inicio)
+end run
+"""
+
+
+def choose_folder(current):
+    """Abre la ventana de macOS para elegir una carpeta, empezando en la que ya estaba.
+    Así no hay que escribir ni pegar la ruta (ni pelearse con comillas)."""
+    start = clean_path(current) or DEFAULT_OUT
+    r = subprocess.run(["osascript", "-e", FOLDER_SCRIPT, str(start)], capture_output=True, text=True)
+    if r.returncode != 0:  # el usuario pulsó Cancelar
+        return gr.update()
+    return r.stdout.strip().rstrip("/") or "/"
+
+
 def clean_path(text) -> Path | None:
     """Ruta escrita o pegada por el usuario → Path. Quita espacios y comillas de los
     extremos: al arrastrar una carpeta al Terminal, macOS la pone entre comillas."""
@@ -442,6 +465,7 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                 with gr.Tab("⚙ Procesar vídeos completos"):
                     with gr.Row():
                         out_dir = gr.Textbox(str(DEFAULT_OUT), label="Carpeta de salida", scale=2)
+                        btn_out_dir = gr.Button("📁 Elegir carpeta…", scale=0, min_width=150)
                         btn_full = gr.Button("⚙ Procesar Vídeo(s) Completo(s)", variant="primary", scale=1)
                         btn_pause = gr.Button("⏸ Pausar (guarda lo hecho)", scale=1)
                         btn_stop = gr.Button("⏹ Cancelar (borra lo de este vídeo)", variant="stop", scale=1)
@@ -458,6 +482,7 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                         frame_version = gr.Radio(["Original (4:3)", "Restaurado (ajustes actuales)"],
                                                  value="Original (4:3)", label="Versión", scale=1)
                         frames_dir = gr.Textbox(str(FRAMES_DIR), label="Carpeta de fotogramas", scale=2)
+                        btn_frames_dir = gr.Button("📁 Elegir carpeta…", scale=0, min_width=150)
                         btn_frame = gr.Button("📸 Guardar fotograma", scale=1)
                     frame_status = gr.Markdown()
                     frame_img = gr.Image(label="Fotograma guardado", type="filepath", interactive=False)
@@ -483,6 +508,8 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
     btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="hidden")
     timer.tick(lambda: LIVE["text"] or gr.update(), None, status, show_progress="hidden", queue=False)
     btn_open.click(open_folder, out_dir, None)
+    btn_out_dir.click(choose_folder, out_dir, out_dir)
+    btn_frames_dir.click(choose_folder, frames_dir, frames_dir)
     btn_pause.click(lambda: PAUSE.set(), None, None, queue=False)
     btn_stop.click(lambda: STOP.set(), None, None, queue=False)
     btn_frame.click(run_save_frame, [paths, frame_pos, frame_version, frames_dir, *controls],
