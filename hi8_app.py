@@ -1,4 +1,5 @@
 """Interfaz web local (Gradio) para restaurar vídeos Hi8.  Ejecutar: python hi8_app.py"""
+import errno
 import json
 import os
 import re
@@ -338,6 +339,9 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
             return (f"⏹ Cancelado: lo que llevaba {src.name} se ha borrado."
                     + summary(dest, done, skipped, notes))
         except Exception as e:
+            if disk_lost(e, dest):
+                notify(f"Se perdió la conexión con el disco: {src.name}")
+                return disk_lost_text(src, out, work) + summary(dest, done, skipped, notes)
             notify(f"Error en {src.name}: {e}"[:200])
             raise
         finally:
@@ -348,6 +352,40 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
         return "✔ **No había nada pendiente.**" + summary(dest, done, skipped, notes)
     notify(f"Terminado: {len(done)} vídeo(s) restaurados.")
     return "✔ **Terminado.**" + summary(dest, done, skipped, notes)
+
+
+def disk_lost(err, dest: Path) -> bool:
+    """¿Falló porque el disco de salida dejó de responder (cable, hub, reposo…)?
+    ffmpeg lo cuenta como «Input/output error»; Python, como OSError EIO/ENXIO."""
+    if isinstance(err, OSError) and err.errno in (errno.EIO, errno.ENXIO):
+        return True
+    return ("Input/output error" in str(err) or "Device not configured" in str(err)
+            or not dest.exists())
+
+
+def saved_until(out: Path, fps: float) -> float | None:
+    """Segundos ya guardados en los trozos; None si no se pueden leer (disco desconectado)."""
+    try:
+        folder = eng.parts_dir(out)
+        frames = sum(eng.count_frames(f) for f in folder.glob("parte_*.mkv")) if folder.exists() else 0
+    except Exception:
+        return None
+    return frames / fps if frames else None
+
+
+def disk_lost_text(src: Path, out: Path, work: Path) -> str:
+    """Mensaje claro cuando se corta el disco, en vez del error técnico de ffmpeg."""
+    try:
+        seconds = saved_until(out, eng.probe(work)["fps"])
+    except Exception:
+        seconds = None
+    hasta = (f"hasta **{eng.position_label(seconds)}**" if seconds
+             else "hasta el último trozo que llegó a guardarse")
+    return (f"🔌 **Se perdió la conexión con el disco** de la carpeta de salida mientras se "
+            f"guardaba {src.name}. Lo hecho está guardado {hasta}.\n\n"
+            "1. Comprueba el cable: mejor conectado directamente al Mac, sin hub.\n"
+            "2. Si el disco no aparece en el Finder, desconéctalo y vuelve a conectarlo.\n"
+            "3. Pulsa «⚙ Procesar» con los mismos vídeos: **seguirá desde ahí**.")
 
 
 def summary(dest: Path, done: list[Path], skipped: list[Path], notes: list[str]) -> str:

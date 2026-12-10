@@ -184,3 +184,33 @@ def test_el_panel_guarda_el_resultado_final(video, tmp_path, monkeypatch):
     monkeypatch.setattr(app, "notify", lambda msg: None)
     estado = app.run_full(str(video), str(tmp_path), False, *SIN_IA, progress=lambda f, desc="": None)
     assert "Terminado" in estado and app.LIVE["text"] == estado
+
+
+# ---------- Disco externo que se desconecta ----------
+def test_detectar_disco_perdido(tmp_path):
+    import errno
+    assert app.disk_lost(RuntimeError("Error muxing a packet: Input/output error"), tmp_path)
+    assert app.disk_lost(OSError(errno.EIO, "x"), tmp_path)
+    assert app.disk_lost(RuntimeError("lo que sea"), tmp_path / "disco_desconectado")
+    assert not app.disk_lost(RuntimeError("otro fallo"), tmp_path)
+
+
+def test_segundos_guardados(video, tmp_path):
+    out = tmp_path / "cinta_restaurado.mp4"
+    assert app.saved_until(out, 25) is None          # nada a medias
+    pause = app.threading.Event()
+    with pytest.raises(eng.Paused) as e:
+        eng.process_full(video, out, eng.Params(ai_blend=0), pause=pause,
+                         progress=lambda f, n, tot, eta, phase: pause.set() if n >= 20 else None)
+    assert app.saved_until(out, 25) == pytest.approx(e.value.seconds)
+
+
+def test_lote_disco_desconectado_da_mensaje_claro(video, tmp_path, monkeypatch):
+    """Caso real: se cortó el USB a mitad de cinta y salía un error técnico de ffmpeg."""
+    monkeypatch.setattr(app, "notify", lambda msg: None)
+    def corte(*a, **k):
+        raise RuntimeError("FFmpeg falló: Error writing trailer: Input/output error")
+    monkeypatch.setattr(app.eng, "process_full", corte)
+    estado = app.run_full(str(video), str(tmp_path), False, *SIN_IA, progress=lambda f, desc="": None)
+    assert "Se perdió la conexión con el disco" in estado and "seguirá desde ahí" in estado
+    assert "Input/output" not in estado
