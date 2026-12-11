@@ -7,6 +7,16 @@ import pytest
 import hi8_app as app
 import hi8_engine as eng
 
+@pytest.fixture(autouse=True)
+def datos_aparte(tmp_path, monkeypatch):
+    """'autouse': se aplica a todos los tests de este archivo. Así los tests no tocan el
+    registro ni la última sesión de verdad, y no esperan minutos a ningún disco."""
+    monkeypatch.setattr(app, "SESSION_FILE", tmp_path / "sesion" / "ultima_sesion.json")
+    monkeypatch.setattr(app, "LOG_FILE", tmp_path / "logs" / "registro.txt")
+    monkeypatch.setattr(app, "DISK_POLL", 0.01)
+    monkeypatch.setattr(app, "DISK_WAIT", 0.1)
+
+
 VALORES = [2.5, 1.1, 0.0, 1.2, 0.4, 0.6, False, "8M", 16, 2,
            "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12, 0.5, True, 0.7]
 
@@ -211,6 +221,81 @@ def test_lote_disco_desconectado_da_mensaje_claro(video, tmp_path, monkeypatch):
     def corte(*a, **k):
         raise RuntimeError("FFmpeg falló: Error writing trailer: Input/output error")
     monkeypatch.setattr(app.eng, "process_full", corte)
+    monkeypatch.setattr(app, "writable", lambda folder: False)   # el disco no vuelve
     estado = app.run_full(str(video), str(tmp_path), False, *SIN_IA, progress=lambda f, desc="": None)
     assert "Se perdió la conexión con el disco" in estado and "seguirá desde ahí" in estado
     assert "Input/output" not in estado
+
+
+def test_si_el_disco_vuelve_sigue_solo(video, tmp_path, monkeypatch):
+    """Se corta el disco una vez, vuelve, y la cinta termina sin pulsar nada."""
+    monkeypatch.setattr(app, "notify", lambda msg: None)
+    llamadas = []
+    def corta_la_primera_vez(src, out, *a, **k):
+        llamadas.append(out)
+        if len(llamadas) == 1:
+            raise RuntimeError("Error muxing a packet: Input/output error")
+        out.write_bytes(b"restaurado")
+    monkeypatch.setattr(app.eng, "process_full", corta_la_primera_vez)
+    estado = app.run_full(str(video), str(tmp_path / "salida"), False, *SIN_IA,
+                          progress=lambda f, desc="": None)
+    assert "Terminado" in estado and len(llamadas) == 2
+    registro = app.LOG_FILE.read_text()
+    assert "se cortó la conexión con el disco" in registro and "el disco ha vuelto" in registro
+
+
+def test_esperar_disco_se_puede_cancelar(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "DISK_WAIT", 60)
+    app.STOP.set()
+    try:
+        assert app.wait_for_disk(tmp_path / "no_esta", tmp_path, "x") is False   # sin esperar 60 s
+    finally:
+        app.STOP.clear()
+
+
+def test_carpeta_escribible(tmp_path):
+    assert app.writable(tmp_path)
+    assert not app.writable(tmp_path / "disco_desconectado")
+
+
+# ---------- Recordar la última sesión ----------
+def test_sin_sesion_guardada_usa_lo_de_siempre():
+    valores = app.restore_session()
+    assert valores[:3] == [str(app.DEFAULT_OUT), str(app.FRAMES_DIR), True]
+
+
+def test_recordar_carpetas_y_ajustes():
+    app.remember(out_dir="/Volumes/Disco/Hi8")
+    app.remember(ajustes=dict(zip(app.CONTROL_NAMES, VALORES)))
+    app.remember(copy_external=False)                  # cada cosa se añade sin borrar las demás
+    valores = app.restore_session()
+    assert valores[0] == "/Volumes/Disco/Hi8" and valores[2] is False
+    assert valores[3:] == VALORES
+
+
+def test_sesion_estropeada_no_rompe_nada():
+    app.SESSION_FILE.parent.mkdir(parents=True)
+    app.SESSION_FILE.write_text("{esto no es json")
+    assert app.recall() == {}
+
+
+# ---------- Registro ----------
+def test_registro_con_fecha_y_hora():
+    app.log("hola")
+    linea = app.LOG_FILE.read_text().splitlines()[-1]
+    assert linea.endswith("  hola") and linea[:4].isdigit()
+
+
+def test_registro_grande_se_guarda_como_anterior(monkeypatch):
+    monkeypatch.setattr(app, "LOG_MAX", 10)
+    app.log("primera línea, más de 10 bytes")
+    app.log("segunda")
+    assert "primera" in (app.LOG_FILE.parent / "registro.anterior.txt").read_text()
+    assert "primera" not in app.LOG_FILE.read_text()
+
+
+def test_el_lote_queda_registrado(video, tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "notify", lambda msg: None)
+    app.run_full(str(video), str(tmp_path / "salida"), False, *SIN_IA, progress=lambda f, desc="": None)
+    registro = app.LOG_FILE.read_text()
+    assert "Lote de 1 vídeo(s)" in registro and "empieza" in registro and "terminado en" in registro

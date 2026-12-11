@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import gradio as gr
@@ -34,6 +35,52 @@ PAUSE = threading.Event()   # botón «Pausar»: guarda lo hecho para seguir otr
 # Texto del panel de progreso. Lo escribe el proceso y la página lo pide cada 2 s
 # (gr.Timer): así se ve aunque la conexión se corte o se recargue la página.
 LIVE = {"text": ""}
+# Datos que sobreviven a cerrar la app (los mismos que usa la app empaquetada)
+DATA_DIR = Path(os.environ.get("HI8_DATA_DIR",
+                               Path.home() / "Library" / "Application Support" / "MAG-Restauracion-Hi8"))
+SESSION_FILE = DATA_DIR / "ultima_sesion.json"   # carpetas y ajustes de la última vez
+# Registro de lo que se procesa y de los errores. ~/Library/Logs es el sitio estándar de
+# macOS: también se puede leer con la app «Consola».
+LOG_FILE = Path.home() / "Library" / "Logs" / "MAG-Restauracion-Hi8" / "registro.txt"
+LOG_MAX = 5 * 1024**2      # al pasar de 5 MB, el registro se guarda como «anterior» y empieza otro
+DISK_WAIT = 15 * 60        # segundos que se espera a que vuelva un disco desconectado
+DISK_POLL = 5              # cada cuántos segundos se mira si ha vuelto
+DISK_RETRIES = 3           # cortes por vídeo que se aguantan antes de rendirse
+
+
+def log(message: str) -> None:
+    """Apunta una línea en el registro, con fecha y hora. Nunca hace fallar a la app."""
+    try:
+        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        if LOG_FILE.exists() and LOG_FILE.stat().st_size > LOG_MAX:
+            LOG_FILE.replace(LOG_FILE.with_name("registro.anterior.txt"))
+        with LOG_FILE.open("a") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}\n")
+    except OSError:
+        pass
+
+
+def open_log() -> None:
+    """Botón «Ver registro»: lo abre en TextEdit."""
+    log("Registro abierto desde la app")   # así el archivo existe seguro
+    subprocess.run(["open", "-e", str(LOG_FILE)], check=False)
+
+
+def recall() -> dict:
+    """Lo guardado la última vez ({} si no hay nada o el archivo está estropeado)."""
+    try:
+        return json.loads(SESSION_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(**values) -> None:
+    """Guarda lo último que se ha elegido, para ponerlo al abrir la app otra vez."""
+    try:
+        SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SESSION_FILE.write_text(json.dumps({**recall(), **values}, indent=2, ensure_ascii=False))
+    except OSError:
+        pass
 
 
 def notify(message: str) -> None:
@@ -264,6 +311,41 @@ def live_text(label: str, phase: str, frac: float, n: int, tot: int, fps: float,
     return "\n".join(lines)
 
 
+def restore_session():
+    """Al abrir la página: carpetas, casilla «Copiar al Mac» y ajustes de la última vez.
+    (Sin esto, la carpeta de salida volvía a la del Escritorio en cada reinicio.)"""
+    d = recall()
+    ajustes = d.get("ajustes", {})
+    return [d.get("out_dir", str(DEFAULT_OUT)), d.get("frames_dir", str(FRAMES_DIR)),
+            d.get("copy_external", True), *[ajustes.get(n, gr.update()) for n in CONTROL_NAMES]]
+
+
+def writable(folder: Path) -> bool:
+    """¿Se puede escribir en la carpeta? (Prueba real: crea y borra un archivo diminuto.)"""
+    try:
+        test = folder / ".hi8_prueba"
+        test.write_bytes(b"ok")
+        test.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def wait_for_disk(dest: Path, work: Path, label: str) -> bool:
+    """Tras un corte del disco, espera a que vuelva (salida escribible y vídeo legible).
+    False si no vuelve a tiempo o si se pulsa Pausar o Cancelar mientras tanto."""
+    end = time.time() + DISK_WAIT
+    hasta = time.strftime("%H:%M", time.localtime(end))
+    while time.time() < end and not (STOP.is_set() or PAUSE.is_set()):
+        if writable(dest) and work.exists():
+            return True
+        LIVE["text"] = (f"### 🔌 Esperando a que vuelva el disco…\n{label}: se cortó la conexión "
+                        f"con el disco. Comprueba el cable: **la app seguirá sola** en cuanto el disco "
+                        f"vuelva a aparecer (espera hasta las {hasta}). Lo hecho está guardado.")
+        time.sleep(DISK_POLL)
+    return False
+
+
 def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     """Lo que hace el botón «Procesar»: el lote, con el Mac despierto y el panel al día."""
     # caffeinate -i: macOS no se duerme por inactividad mientras procesa
@@ -273,6 +355,7 @@ def run_full(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
         LIVE["text"] = run_batch(paths, out_dir, copy_external, *controls, progress=progress)
     except Exception as e:
         LIVE["text"] = f"❌ **Error:** {e}"
+        log(f"ERROR: {e}\n{traceback.format_exc()}")
         raise
     finally:
         awake.terminate()
@@ -295,6 +378,7 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
     STOP.clear()
     PAUSE.clear()
     LIVE["text"] = "### ⚙ Empezando…"
+    log(f"── Lote de {len(srcs)} vídeo(s) → {dest}")
     done, skipped, notes = [], [], []
     for i, src in enumerate(srcs):
         out = dest / f"{src.stem}_restaurado.mp4"
@@ -302,6 +386,7 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
         saved = eng.saved_params(out)
         if saved is None and out.exists():
             skipped.append(out)
+            log(f"{label}: ya estaba restaurado, no se repite")
             continue
         if saved is not None and saved != p:
             notes.append(f"{src.name} sigue con los ajustes con que se empezó (para que no "
@@ -324,24 +409,46 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
             progress(f, desc=desc)
             LIVE["text"] = f"### ⚙ Procesando {label}\n{desc}"
 
+        log(f"{label}: {'sigue donde se quedó' if saved else 'empieza'}")
         work = src
         try:
             if copy_external and is_external(src):
                 work = copy_local(src, copying, label)
-            eng.process_full(work, out, p_video, enh, progress=cb, stop=STOP, pause=PAUSE)
+            for attempt in range(DISK_RETRIES + 1):
+                try:
+                    eng.process_full(work, out, p_video, enh, progress=cb, stop=STOP, pause=PAUSE)
+                    break
+                except (eng.Paused, eng.Cancelled):
+                    raise
+                except Exception as e:
+                    # Si se cortó el disco, se espera a que vuelva y se sigue desde el último
+                    # trozo guardado (process_full retoma solo). Otros errores, se muestran.
+                    if not disk_lost(e, dest) or attempt == DISK_RETRIES:
+                        raise
+                    log(f"{label}: se cortó la conexión con el disco ({e}). Esperando a que vuelva…"
+                        .replace("\n", " "))
+                    notify(f"Se cortó el disco. Esperando a que vuelva: {src.name}")
+                    if not wait_for_disk(dest, work, label):
+                        raise
+                    log(f"{label}: el disco ha vuelto, sigue donde se quedó")
+            log(f"{label}: terminado en {fmt_eta(time.time() - started)}")
         except eng.Paused as e:
+            log(f"{label}: en pausa en {eng.position_label(e.seconds)}")
             notify(f"En pausa: {src.name}")
             return (f"⏸ **En pausa.** {src.name} está restaurado hasta "
                     f"**{eng.position_label(e.seconds)}**. Para seguir, pulsa «⚙ Procesar» "
                     "con los mismos vídeos.") + summary(dest, done, skipped, notes)
         except eng.Cancelled:
+            log(f"{label}: cancelado")
             notify(f"Cancelado. {len(done)} vídeo(s) terminados.")
             return (f"⏹ Cancelado: lo que llevaba {src.name} se ha borrado."
                     + summary(dest, done, skipped, notes))
         except Exception as e:
             if disk_lost(e, dest):
+                log(f"{label}: el disco no volvió; se deja para la próxima vez")
                 notify(f"Se perdió la conexión con el disco: {src.name}")
                 return disk_lost_text(src, out, work) + summary(dest, done, skipped, notes)
+            log(f"{label}: error")
             notify(f"Error en {src.name}: {e}"[:200])
             raise
         finally:
@@ -350,6 +457,7 @@ def run_batch(paths, out_dir, copy_external, *controls, progress=gr.Progress()):
         done.append(out)
     if not done:
         return "✔ **No había nada pendiente.**" + summary(dest, done, skipped, notes)
+    log(f"── Lote terminado: {len(done)} restaurado(s), {len(skipped)} ya estaban")
     notify(f"Terminado: {len(done)} vídeo(s) restaurados.")
     return "✔ **Terminado.**" + summary(dest, done, skipped, notes)
 
@@ -512,7 +620,9 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                     # Panel de progreso (ver LIVE). Altura mínima para que no «salte» al cambiar.
                     status = gr.Markdown(STATUS_HINT, min_height=110, container=True, padding=True)
                     timer = gr.Timer(2)   # cada 2 s la página pide el estado del proceso
-                    btn_open = gr.Button("📂 Abrir carpeta de salida", size="sm")
+                    with gr.Row():
+                        btn_open = gr.Button("📂 Abrir carpeta de salida", size="sm")
+                        btn_log = gr.Button("📄 Ver registro (qué se ha hecho y errores)", size="sm")
 
                 with gr.Tab("📸 Guardar fotograma"):
                     with gr.Row():
@@ -546,6 +656,14 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
     btn_full.click(run_full, [paths, out_dir, copy_external, *controls], status, show_progress="hidden")
     timer.tick(lambda: LIVE["text"] or gr.update(), None, status, show_progress="hidden", queue=False)
     btn_open.click(open_folder, out_dir, None)
+    btn_log.click(open_log, None, None, queue=False)
+    # Recordar lo elegido (se guarda en cuanto cambia) y ponerlo al abrir la página
+    app.load(restore_session, None, [out_dir, frames_dir, copy_external, *controls])
+    out_dir.change(lambda v: remember(out_dir=v), out_dir, None, queue=False)
+    frames_dir.change(lambda v: remember(frames_dir=v), frames_dir, None, queue=False)
+    copy_external.change(lambda v: remember(copy_external=v), copy_external, None, queue=False)
+    gr.on([c.change for c in controls], lambda *v: remember(ajustes=dict(zip(CONTROL_NAMES, v))),
+          controls, None, queue=False)
     btn_out_dir.click(choose_folder, out_dir, out_dir)
     btn_frames_dir.click(choose_folder, frames_dir, frames_dir)
     btn_pause.click(lambda: PAUSE.set(), None, None, queue=False)

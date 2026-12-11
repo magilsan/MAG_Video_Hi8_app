@@ -127,7 +127,7 @@ procesándose, se interrumpe.
 | Pestaña | Qué hace |
 |---|---|
 | **▶ Preview (15 s)** | Procesa 15 segundos del **primer** vídeo y los muestra lado a lado |
-| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con un panel de progreso (vídeo, fase, barra, frames por segundo, tiempo que queda y **hora a la que terminará**; se actualiza solo cada 2 s, aunque recargues la página). **⏸ Pausar** lo para **guardando lo hecho**: vuelve a pulsar «Procesar» y sigue donde se quedó (ver [Pausar y seguir otro día](#pausar-y-seguir-otro-día)). **⏹ Cancelar** lo para y **borra** lo que llevaba el vídeo en curso. **📂 Abrir carpeta de salida** la muestra en el Finder |
+| **⚙ Procesar vídeos completos** | Procesa **todos** los vídeos de la lista, uno tras otro, con un panel de progreso (vídeo, fase, barra, frames por segundo, tiempo que queda y **hora a la que terminará**; se actualiza solo cada 2 s, aunque recargues la página). **⏸ Pausar** lo para **guardando lo hecho**: vuelve a pulsar «Procesar» y sigue donde se quedó (ver [Pausar y seguir otro día](#pausar-y-seguir-otro-día)). **⏹ Cancelar** lo para y **borra** lo que llevaba el vídeo en curso. **📂 Abrir carpeta de salida** la muestra en el Finder. **📄 Ver registro** abre la lista de lo que se ha procesado, cuándo, y los errores (ver [El registro](#el-registro-qué-se-ha-hecho-y-errores)) |
 | **📸 Guardar fotograma** | Guarda una imagen JPG del momento indicado, original o restaurada |
 
 ---
@@ -181,6 +181,15 @@ recomprime en AAC a 192 kbps (calidad de sobra para una cinta).
 - **Carpeta de salida**: dónde se guardan los vídeos restaurados. Pulsa **📁 Elegir
   carpeta…** para escogerla en la ventana del Mac (también se puede escribir). Puede estar en un disco
   externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)).
+- **La app recuerda lo último que elegiste**: carpeta de salida, carpeta de fotogramas, la
+  casilla «Copiar al Mac» y los ajustes. Al abrirla otra vez aparecen tal cual los dejaste.
+
+### El registro: qué se ha hecho y errores
+La app apunta en un archivo de texto cada cosa importante, con fecha y hora: qué lote
+empezó, qué cinta empieza o sigue, cuánto tardó, pausas, cortes del disco y errores
+(con todos los detalles técnicos). Sirve para saber qué pasó de noche aunque se haya
+cerrado la página o el Terminal. Ábrelo con **📄 Ver registro**. Si un día hay un error,
+copia de ahí el texto para pedir ayuda.
 
 ### Pausar y seguir otro día
 Una cinta de una hora con IA tarda horas. No hace falta hacerla de una vez:
@@ -368,7 +377,8 @@ vez que se reproduce.
 | Quiero empezar de cero un vídeo pausado | Borra su carpeta «…_restaurado (sin terminar)» en la carpeta de salida |
 | De un lote solo se procesó el primer vídeo | Fallo de versiones anteriores a diciembre de 2026: instala la app actualizada |
 | El Mac se queda sin espacio con los restaurados | Pon la carpeta de salida en un disco externo (ver [Guardar los restaurados en un disco externo](#guardar-los-restaurados-en-un-disco-externo)) |
-| 🔌 «Se perdió la conexión con el disco» | El disco externo dejó de responder un momento (cable, hub, falta de corriente o reposo). Lo hecho queda guardado: conéctalo directamente al Mac, desactiva en Ajustes → Batería/Energía «Poner los discos duros en reposo cuando sea posible» y pulsa «⚙ Procesar» con los mismos vídeos para seguir |
+| 🔌 «Esperando a que vuelva el disco…» | El disco externo dejó de responder (cable, hub, falta de corriente o reposo). Lo hecho está guardado. Comprueba el cable o vuelve a conectarlo: **la app sigue sola** en cuanto el disco aparece (espera hasta 15 minutos, y aguanta hasta 3 cortes por cinta) |
+| 🔌 «Se perdió la conexión con el disco» | El disco no volvió en 15 minutos. Lo hecho queda guardado: conéctalo directamente al Mac, desactiva en Ajustes → Batería/Energía «Poner los discos duros en reposo cuando sea posible» y pulsa «⚙ Procesar» con los mismos vídeos para seguir |
 | La app no arranca: el Terminal se queda en «Abriendo…» y no se abre el navegador | iCloud ha dejado en la nube los archivos del programa para liberar espacio («Optimizar almacenamiento»). Por eso el programa vive en `~/Proyectos`, que iCloud no sincroniza: **no lo pongas en Documentos ni en el Escritorio**. Si aun así pasa, borra la carpeta `.venv` y ejecuta `uv sync`. La app empaquetada (.app) no tiene este problema |
 | «No se pudieron unir los trozos» con la ruta de salida entre comillas (`'/Volumes/…'`) | Corregido: la app ya quita las comillas y avisa si la carpeta no empieza por `/` o `~`. Antes los trozos acababan en una carpeta llamada `'` dentro del programa |
 | El disco se llena sin motivo aparente | Las versiones antiguas copiaban cada vídeo arrastrado a una carpeta temporal. Actualiza la app; al cerrarla se borra lo temporal |
@@ -401,6 +411,8 @@ vez que se reproduce.
 | Modelo de IA y medidas de volumen | `~/.cache/hi8/` |
 | Copias temporales de discos externos | `~/.cache/hi8/copias/` (se borran solas) |
 | Previews | carpeta temporal del sistema (se borran al reiniciar el Mac) |
+| Registro (qué se ha hecho y errores) | `~/Library/Logs/MAG-Restauracion-Hi8/registro.txt` (al pasar de 5 MB, el viejo queda como `registro.anterior.txt`) |
+| Última carpeta y ajustes elegidos | `~/Library/Application Support/MAG-Restauracion-Hi8/ultima_sesion.json` |
 
 ---
 
