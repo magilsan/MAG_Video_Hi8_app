@@ -1,7 +1,8 @@
 # 📼 MAG-Restauración Hi8 · Manual de uso
 
 Programa para **restaurar vídeos de cintas Hi8 digitalizadas** en un Mac con chip Apple
-(M1, M2, M3…). Limpia el ruido, mejora el color y el contraste, corrige la forma de la
+(M1, M2, M3…). También sirve para **Video8** y **MiniDV** (ver
+[Video8 y MiniDV](#video8-y-minidv)). Limpia el ruido, mejora el color y el contraste, corrige la forma de la
 imagen a 4:3, quita el temblor de la cámara, reduce el soplido del audio, iguala el volumen
 entre cintas y mejora la nitidez con inteligencia artificial.
 
@@ -112,14 +113,15 @@ procesándose, se interrumpe.
 ### 1. Vídeos (columna izquierda)
 | Elemento | Para qué sirve |
 |---|---|
-| 📂 Elegir vídeos… | Abre la ventana del Mac para elegir uno o varios vídeos (sin copiarlos) |
+| 📂 Elegir vídeos… | Abre la ventana del Mac para elegir uno o varios vídeos (sin copiarlos): MP4 de la capturadora, y también DV, MOV o AVI |
 | «Vídeos elegidos» | La ruta de cada vídeo, una por línea. Se pueden pegar o borrar a mano |
 | Ficha técnica | Resolución, entrelazado, relación de aspecto, fps y duración |
 | 🪄 Sugerir ajustes | Analiza el **primer** vídeo de la lista y propone ajustes |
 
 ### 2. Ajustes (columna derecha)
 - **Cargar perfil / Guardar ajustes como…**: guardar y recuperar todos los ajustes con un
-  nombre. Hay un perfil «Por defecto» para volver a los valores iniciales.
+  nombre. Hay un perfil «Por defecto» para volver a los valores iniciales, y otro
+  «MiniDV (archivos DV)» para los archivos digitales de MiniDV.
 - **Secciones plegables**: 🎞️ Imagen, 🎨 Color, 🔊 Audio, 🤖 Inteligencia artificial y
   💾 Formato de salida (ver [sección 5](#5-todos-los-ajustes-explicados)).
 
@@ -173,6 +175,7 @@ recomprime en AAC a 192 kbps (calidad de sobra para una cinta).
 |---|---|---|---|
 | **Formato** (codec) | H.264: lo abre cualquier aparato. HEVC: la mitad de tamaño | H.264 | HEVC para guardar; H.264 para compartir |
 | **Calidad** (bitrate) | Más = mejor calidad y archivo más grande | 12M | H.264: 12M · HEVC: 8M |
+| **Formato de imagen** (aspect) | Forma del vídeo restaurado: 4:3 (1440×1080) o 16:9 panorámico (1920×1080). **Automático** usa 4:3, salvo en archivos DV de MiniDV grabados en 16:9, que detecta solo | Automático | Automático. Elige **16:9** si una cinta panorámica pasada por la capturadora sale estrechada |
 
 ### Opciones al procesar
 - **Copiar al Mac antes de procesar** (activada): si el vídeo está en un disco externo, se
@@ -232,6 +235,49 @@ Empieza siempre con **🪄 Sugerir ajustes** y luego ajusta según el caso:
 | **Voces que se oyen bajas** | normalize_audio activado |
 | **Prisa / revisión rápida** | ai_blend 0 (sin IA): una cinta de una hora en ~13 min |
 | **Las cintas más valiosas** | IA a 540 · ai_blend 0,6 · HEVC 12M · procesar de noche |
+
+### Video8 y MiniDV
+
+**Video8 (8 mm)**: el mismo casete que Hi8 y el mismo color y sonido, pero con **menos
+nitidez** (unas 240 líneas frente a 400) y **más ruido**. Se digitaliza igual, con la
+capturadora, y el programa la procesa igual. Conviene:
+
+| Ajuste | Hi8 | Video8 |
+|---|---|---|
+| denoise (ruido) | 3 | **4–5** |
+| sharpen (nitidez) | 0,6 | **0,3–0,4**: enfocar una imagen con ruido también realza el grano |
+| ai_blend (IA) | 0,6 | **0,6–0,8**: recupera parte del detalle perdido |
+| Color, brillo, estabilización, audio | — | igual que en Hi8 |
+
+Empieza con **🪄 Sugerir ajustes** en una cinta Video8, comprueba con un preview y
+**guárdalo como perfil** («Video8») para todas las de ese tipo.
+
+**MiniDV**: aquí la cinta **ya es digital** (formato DV: 720×576, unas 500 líneas, muy poco
+ruido) y puede estar grabada en **4:3 o en 16:9** (panorámico). Hay dos formas de pasarla al Mac:
+
+| | Con la capturadora (salida analógica de la cámara) | Por FireWire (copia digital) |
+|---|---|---|
+| Calidad | se pierde algo: digital → analógico → digital | **perfecta**: se copian los datos de la cinta tal cual |
+| Archivos | MP4, como las Hi8 | DV, MOV o AVI |
+| 16:9 | sale estrechado o con bandas: elige **Formato de imagen 16:9** | lo detecta solo |
+| Dificultad | ninguna | necesita FireWire (ver abajo) |
+
+- **FireWire en un Mac moderno**: hace falta una cadena de adaptadores (USB-C →
+  Thunderbolt 2 → FireWire 800 y un cable FireWire hasta la cámara), y **macOS 26 ya no
+  admite FireWire**, así que probablemente no funcione aunque tengas los adaptadores.
+  Alternativas: un **Mac o PC antiguo con FireWire**, o un **servicio de digitalización**
+  que entregue los archivos DV.
+- **Con archivos DV**, el programa:
+  - los deja elegir en **📂 Elegir vídeos…**;
+  - los **desentrelaza siempre** (el DV es entrelazado aunque el archivo no lo indique);
+  - saca los grabados en 16:9 en **panorámico 1920×1080**, sin estrecharlos;
+  - convierte su audio (PCM, sin comprimir) a AAC.
+  - Al elegir uno, la ficha técnica avisa de que es de definición estándar.
+- **Ajustes**: el DV es mucho más limpio que Hi8; si se limpia o enfoca demasiado, la
+  imagen queda artificial. Carga el perfil **«MiniDV (archivos DV)»**: denoise 1,
+  sharpen 0,2, ai_blend 0,3, sin recorte abajo, audio sin tocar, estabilización 15.
+- Si lo pasas con la capturadora, usa ese mismo perfil como punto de partida y súbele un
+  poco el denoise (2–3), porque el paso por analógico añade algo de ruido.
 
 ---
 
@@ -422,6 +468,9 @@ vez que se reproduce.
 |---|---|
 | **Entrelazado** | Las cintas guardan cada imagen en dos mitades (líneas pares e impares). Si no se juntan bien, aparecen «peines» en los bordes |
 | **4:3** | Forma de la imagen de las cintas (casi cuadrada). Tu capturadora la estiraba a 16:9 y el programa lo corrige |
+| **16:9** | Forma panorámica, la de las televisiones actuales. Algunas cámaras MiniDV podían grabar así |
+| **DV** | Formato digital de las cintas MiniDV: 720×576 en Europa, entrelazado, con el sonido sin comprimir |
+| **FireWire** (IEEE 1394, i.LINK en Sony) | Conexión antigua para copiar el vídeo digital de las cámaras MiniDV al ordenador sin perder calidad |
 | **Bitrate** (tasa) | Cantidad de datos por segundo de vídeo, en Mbps (megabits por segundo). Más = mejor calidad y archivos más grandes |
 | **MKV** (Matroska) | Formato de vídeo que se puede leer aunque se corte a medias. El programa lo usa para los trozos de un vídeo pausado; el resultado final es MP4 |
 | **PAL** | El sistema de vídeo europeo: 576 líneas y 25 imágenes por segundo. El americano (NTSC) tiene 480 líneas |

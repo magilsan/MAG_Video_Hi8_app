@@ -15,5 +15,6 @@
   "audio_denoise": 0,
   "auto_wb": 0,
   "normalize_audio": false,
-  "auto_exposure": 0
+  "auto_exposure": 0,
+  "aspect": "Automático"
 }

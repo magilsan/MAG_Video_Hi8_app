@@ -1,0 +1,20 @@
+{
+  "denoise": 1.0,
+  "contrast": 1.0,
+  "brightness": 0.0,
+  "saturation": 1.05,
+  "sharpen": 0.2,
+  "ai_blend": 0.3,
+  "force_deint": false,
+  "bitrate": "12M",
+  "crop_bottom": 0,
+  "chroma_shift": 0,
+  "ai_res": "540 (calidad)",
+  "codec": "H.264 (compatible)",
+  "stabilize": 15,
+  "audio_denoise": 0,
+  "auto_wb": 0.3,
+  "normalize_audio": false,
+  "auto_exposure": 0.3,
+  "aspect": "Automático"
+}

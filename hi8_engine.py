@@ -35,6 +35,7 @@ MAX_GAIN_DB = 15.0              # nunca subir/bajar más de esto
 OUT_H = 1080
 OUT_W = OUT_H * 4 // 3          # 1440x1080, 4:3 con píxeles cuadrados
 FRAME_BYTES = OUT_W * OUT_H * 3
+WIDE_W = OUT_H * 16 // 9        # 1920x1080, 16:9 (panorámico: MiniDV grabado en 16:9)
 
 
 @dataclass
@@ -56,12 +57,13 @@ class Params:
     auto_wb: float = 0        # balance de blancos automático (0 = no, 1 = corrección completa)
     normalize_audio: bool = False  # igualar el volumen de todas las cintas a TARGET_LUFS
     auto_exposure: float = 0.0   # 0 = no; 1 = lleva las luces de cada escena al objetivo
+    aspect: str = "auto"      # formato de salida: "auto", "4:3" o "16:9" (panorámico)
 
 
 # ---------- Análisis ----------
 def probe(path) -> dict:
     cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
-           "-show_entries", "stream=width,height,field_order,sample_aspect_ratio,"
+           "-show_entries", "stream=codec_name,width,height,field_order,sample_aspect_ratio,"
            "display_aspect_ratio,r_frame_rate:format=duration",
            "-of", "json", str(path)]
     data = json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
@@ -70,12 +72,40 @@ def probe(path) -> dict:
     return {
         "width": s["width"], "height": s["height"],
         "field_order": s.get("field_order", "unknown"),
-        "interlaced": s.get("field_order") in INTERLACED,
+        # El DV (MiniDV) es SIEMPRE entrelazado, aunque el archivo no lo indique
+        "interlaced": s.get("field_order") in INTERLACED or s.get("codec_name") == "dvvideo",
         "sar": s.get("sample_aspect_ratio", "N/A"),
         "dar": s.get("display_aspect_ratio", "N/A"),
         "fps": float(fps), "fps_str": f"{fps.numerator}/{fps.denominator}",
         "duration": float(data["format"].get("duration", 0)),
     }
+
+
+def is_wide(info: dict) -> bool:
+    """¿Vídeo panorámico de definición estándar (archivo DV de MiniDV grabado en 16:9)?
+    Solo se mira en vídeos de 720 px de ancho o menos: la Portta entrega TODO en 1920x1080
+    marcado como 16:9 aunque la cinta sea 4:3 (por eso sus vídeos se pasan siempre a 4:3)."""
+    if info.get("width", 0) == 0 or info["width"] > 720:   # sin datos: 4:3, lo de siempre
+        return False
+    try:
+        dar = Fraction(str(info.get("dar")).replace(":", "/"))
+    except (ValueError, ZeroDivisionError):
+        return False
+    return dar > Fraction(3, 2)   # 16:9 = 1,78 · 4:3 = 1,33
+
+
+def out_size(info: dict, p: "Params") -> tuple[int, int]:
+    """(ancho, alto) del vídeo restaurado: 1440x1080 (4:3) o 1920x1080 (16:9)."""
+    wide = p.aspect == "16:9" or (p.aspect == "auto" and is_wide(info))
+    return (WIDE_W if wide else OUT_W), OUT_H
+
+
+def audio_codec(path) -> str | None:
+    """Códec del primer audio ('aac', 'pcm_s16le'…), o None si no tiene."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                        "stream=codec_name", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or None
 
 
 def info_markdown(path) -> str:
@@ -84,7 +114,11 @@ def info_markdown(path) -> str:
             f"Resolución: {i['width']}x{i['height']} · "
             f"Entrelazado: {'SÍ' if i['interlaced'] else 'no'} ({i['field_order']}) · "
             f"SAR/DAR: {i['sar']} / {i['dar']} · "
-            f"{i['fps']:.3f} fps · {i['duration'] / 60:.1f} min")
+            f"{i['fps']:.3f} fps · {i['duration'] / 60:.1f} min"
+            + (f"  \nVídeo de definición estándar ({i['width']}x{i['height']}), como los "
+               "archivos DV de MiniDV: prueba el perfil «MiniDV (archivos DV)»."
+               + (" Está grabado en **16:9**: saldrá en panorámico." if is_wide(i) else "")
+               if i["width"] <= 720 else ""))
 
 
 # ---------- Volumen ----------
@@ -155,7 +189,8 @@ def phase1_chain(info: dict, p: Params) -> str:
     f.append(f"eq=contrast={p.contrast}:brightness={p.brightness}")
     if p.sharpen > 0:
         f.append(f"unsharp=5:5:{p.sharpen}:5:5:0")
-    f.append(f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1")
+    w, h = out_size(info, p)
+    f.append(f"scale={w}:{h}:flags=lanczos,setsar=1")
     return ",".join(f)
 
 
@@ -194,13 +229,15 @@ class AIEnhancer:
 
     @torch.inference_mode()
     def __call__(self, frame: np.ndarray, blend: float, in_h: int = 540) -> np.ndarray:
-        small = cv2.resize(frame, (in_h * 4 // 3, in_h), interpolation=cv2.INTER_AREA)
+        h, w = frame.shape[:2]                     # 4:3 o 16:9: la IA respeta la forma
+        in_w = round(in_h * w / h / 2) * 2
+        small = cv2.resize(frame, (in_w, in_h), interpolation=cv2.INTER_AREA)
         x = torch.from_numpy(small).to(self.device).permute(2, 0, 1)[None].to(self.dtype) / 255
         y = self.net(x).clamp_(0, 1)
-        if y.shape[-2] % OUT_H == 0:
-            y = F.interpolate(y, size=(OUT_H, OUT_W), mode="area")
+        if y.shape[-2] % h == 0:
+            y = F.interpolate(y, size=(h, w), mode="area")
         else:
-            y = F.interpolate(y, size=(OUT_H, OUT_W), mode="bilinear", antialias=True)
+            y = F.interpolate(y, size=(h, w), mode="bilinear", antialias=True)
         ai = (y[0].permute(1, 2, 0) * 255).round().to(torch.uint8).cpu().numpy()
         return cv2.addWeighted(ai, blend, frame, 1 - blend, 0)
 
@@ -217,18 +254,20 @@ def _reader(src, chain, start, dur, log):
     return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, bufsize=FRAME_BYTES)
 
 
-def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None, part=False):
+def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None, part=False,
+            size=(OUT_W, OUT_H)):
+    w, h = size
     cmd = ["ffmpeg", "-v", "warning", "-y",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OUT_W}x{OUT_H}",
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
            "-r", fps_str, "-i", "-"]
     if start is not None:
         cmd += ["-ss", str(start)]
     if dur is not None:
         cmd += ["-t", str(dur)]
     cmd += ["-i", str(src)]
-    if side_by_side:  # izquierda: original solo corregido a 4:3 · derecha: restaurado
+    if side_by_side:  # izquierda: original solo corregido de forma · derecha: restaurado
         cmd += ["-filter_complex",
-                f"[1:v]{f'crop=iw:ih-{p.crop_bottom}:0:0,' if p.crop_bottom > 0 else ''}scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p[l];"
+                f"[1:v]{f'crop=iw:ih-{p.crop_bottom}:0:0,' if p.crop_bottom > 0 else ''}scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p[l];"
                 "[0:v]format=yuv420p[r];[l][r]hstack=inputs=2[v]", "-map", "[v]"]
     else:
         cmd += ["-map", "0:v", "-pix_fmt", "yuv420p"]
@@ -241,7 +280,8 @@ def _writer(src, out, fps_str, p, start, dur, side_by_side, log, gain_db=None, p
     # Cualquier filtro de audio obliga a recomprimirlo. En los trozos también: el audio
     # copiado tal cual solo se puede cortar en sus «paquetes» y empezaría hasta 0,25 s antes
     # que el vídeo, con un salto al unir los trozos.
-    if af or part:
+    # El audio PCM de los archivos DV no cabe en un MP4: se copia tal cual solo si es AAC.
+    if af or part or audio_codec(src) not in ("aac", None):
         audio = [*(["-af", ",".join(af)] if af else []), "-c:a", "aac", "-b:a", "192k"]
     else:
         audio = ["-c:a", "copy"]
@@ -301,7 +341,7 @@ def analyze_stabilization(src, info, p: Params, start, dur, total, progress, sto
     finally:
         reader.kill()
         reader.wait()
-    return stab.warp_matrices(stab.corrections(motions, p.stabilize), OUT_W, OUT_H)
+    return stab.warp_matrices(stab.corrections(motions, p.stabilize), *out_size(info, p))
 
 
 def process(src, out, p: Params, enhancer=None, start=None, dur=None,
@@ -311,6 +351,8 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
     progress(fracción, frames_hechos, frames_totales, segundos_restantes, fase).
     stop = cancelar (borra la salida) · pause = parar guardando lo hecho (lanza Paused)."""
     info = probe(src)
+    w, h = out_size(info, p)
+    frame_bytes = w * h * 3
     total = max(1, int((dur or info["duration"] - (start or 0)) * info["fps"]))
     use_ai = enhancer is not None and p.ai_blend > 0
     cancel = stop or threading.Event()   # botón «Cancelar»: es de quien llama, aquí solo se lee
@@ -331,12 +373,13 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
 
     with tempfile.TemporaryFile("w+") as rlog, tempfile.TemporaryFile("w+") as wlog:
         reader = _reader(src, phase1_chain(info, p), start, dur, rlog)
-        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog, gain_db, part)
+        writer = _writer(src, out, info["fps_str"], p, start, dur, side_by_side, wlog, gain_db, part,
+                         size=(w, h))
 
         def read_loop():
             while not stop.is_set():
-                buf = reader.stdout.read(FRAME_BYTES)
-                if len(buf) < FRAME_BYTES:
+                buf = reader.stdout.read(frame_bytes)
+                if len(buf) < frame_bytes:
                     break
                 q_in.put(buf)
             q_in.put(None)
@@ -363,7 +406,7 @@ def process(src, out, p: Params, enhancer=None, start=None, dur=None,
                 if stop.is_set():
                     continue  # vaciar la cola para que el lector termine
                 if use_ai or mats is not None or wb is not None or sat is not None or expo is not None:
-                    frame = np.frombuffer(buf, np.uint8).reshape(OUT_H, OUT_W, 3)
+                    frame = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
                     if wb is not None:    # color primero, para que la IA trabaje ya corregido
                         frame = wb(frame)
                     if expo is not None:  # aclarar las escenas oscuras
@@ -550,20 +593,21 @@ def position_label(seconds: float) -> str:
 
 def save_frame(src, seconds: float, out_dir, p: Params | None = None, enhancer=None) -> Path:
     """Guarda el fotograma de la posición 'seconds' como JPG en 'out_dir'.
-    Sin 'p' se guarda el original (solo corregido a 4:3); con 'p', restaurado con esos ajustes
+    Sin 'p' se guarda el original (solo corregida su forma); con 'p', restaurado con esos ajustes
     (sin estabilización: necesita los frames vecinos)."""
     info = probe(src)
+    w, h = out_size(info, p or Params())
     if p is None:
         chain = ",".join([*geometry_filters(info, Params()),
-                          f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1"])
+                          f"scale={w}:{h}:flags=lanczos,setsar=1"])
     else:
         chain = phase1_chain(info, p)
     raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(seconds), "-i", str(src),
                           "-frames:v", "1", "-vf", chain, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True).stdout
-    if len(raw) < FRAME_BYTES:
+    if len(raw) < w * h * 3:
         raise ValueError(f"No hay imagen en {position_label(seconds)} (¿pasa del final del vídeo?)")
-    frame = np.frombuffer(raw[:FRAME_BYTES], np.uint8).reshape(OUT_H, OUT_W, 3)
+    frame = np.frombuffer(raw[:w * h * 3], np.uint8).reshape(h, w, 3)
     if p is not None and p.auto_wb > 0:
         frame = color.AutoWhiteBalance(p.auto_wb)(frame)
     if p is not None and p.auto_exposure > 0:

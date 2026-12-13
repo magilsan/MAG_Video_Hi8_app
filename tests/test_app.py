@@ -18,7 +18,8 @@ def datos_aparte(tmp_path, monkeypatch):
 
 
 VALORES = [2.5, 1.1, 0.0, 1.2, 0.4, 0.6, False, "8M", 16, 2,
-           "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12, 0.5, True, 0.7]
+           "360 (rápido)", "HEVC / H.265 (mitad de tamaño)", 30, 12, 0.5, True, 0.7,
+           "16:9 (panorámico)"]
 
 
 def test_make_params_traduce_la_interfaz():
@@ -28,6 +29,18 @@ def test_make_params_traduce_la_interfaz():
     assert (p.crop_bottom, p.stabilize, p.audio_denoise, p.auto_wb) == (16, 30, 12, 0.5)
     assert p.normalize_audio is True
     assert p.auto_exposure == 0.7
+    assert p.aspect == "16:9"
+
+
+def test_formato_de_imagen():
+    assert [app.aspect_value(t) for t in ("Automático", "4:3", "16:9 (panorámico)")] == ["auto", "4:3", "16:9"]
+
+
+def test_perfil_minidv_es_valido():
+    """El perfil de serie para DV carga sin errores y es más suave que el de Hi8."""
+    p = app.make_params(*app.load_profile("MiniDV (archivos DV)"))
+    assert p.denoise < eng.Params().denoise and p.sharpen < eng.Params().sharpen
+    assert p.aspect == "auto" and p.crop_bottom == 0
 
 
 def test_hay_un_nombre_por_cada_control():

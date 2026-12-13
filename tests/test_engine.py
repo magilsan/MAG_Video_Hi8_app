@@ -233,3 +233,50 @@ def test_unir_trozos_con_ruta_relativa_y_comillas(video, tmp_path, monkeypatch):
     pause.clear()
     eng.process_full(video, out, eng.Params(ai_blend=0), pause=pause)
     assert eng.count_frames(out) == 75
+
+
+# ---------- Archivos DV (MiniDV) ----------
+@pytest.fixture(scope="module")
+def dv(tmp_path_factory):
+    """Como un archivo DV de MiniDV: 720x576, entrelazado, 16:9 y audio PCM (sin comprimir)."""
+    import subprocess
+    path = tmp_path_factory.mktemp("dv") / "minidv.dv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=720x576:rate=25:duration=3",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+                    "-target", "pal-dv", "-aspect", "16:9", "-shortest", str(path)], check=True)
+    return path
+
+
+def test_dv_es_entrelazado_y_panoramico(dv, video):
+    i = eng.probe(dv)
+    assert i["interlaced"] and eng.is_wide(i)
+    assert eng.out_size(i, eng.Params()) == (1920, 1080)
+    assert eng.out_size(i, eng.Params(aspect="4:3")) == (1440, 1080)    # se puede forzar
+    # La Portta marca todo como 16:9 aunque la cinta sea 4:3: sus vídeos siguen en 4:3
+    hd = eng.probe(video)
+    assert not eng.is_wide(hd) and eng.out_size(hd, eng.Params()) == (1440, 1080)
+    assert eng.out_size(hd, eng.Params(aspect="16:9")) == (1920, 1080)
+
+
+def test_dv_completo_sale_en_16_9(dv, tmp_path):
+    out = tmp_path / "minidv_restaurado.mp4"
+    eng.process_full(dv, out, eng.Params(ai_blend=0, stabilize=15, auto_wb=0.3))
+    s = probe_streams(out)
+    assert (s["video"]["width"], s["video"]["height"]) == (1920, 1080)
+    assert s["audio"]["codec_name"] == "aac"                  # el PCM del DV pasa a AAC
+    assert eng.count_frames(out) == 75
+
+
+def test_preview_de_dv_con_audio_pcm(dv, tmp_path):
+    """Antes el audio se copiaba tal cual al MP4, y el PCM del DV no cabe en un MP4."""
+    out = tmp_path / "preview.mp4"
+    eng.process(dv, out, eng.Params(ai_blend=0), start=0, dur=2, side_by_side=True)
+    s = probe_streams(out)
+    assert s["video"]["width"] == 3840 and s["audio"]["codec_name"] == "aac"
+
+
+def test_fotograma_de_dv_en_16_9(dv, tmp_path):
+    import cv2
+    f = eng.save_frame(dv, 1, tmp_path)
+    assert cv2.imread(str(f)).shape[:2] == (1080, 1920)

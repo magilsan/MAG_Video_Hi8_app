@@ -28,7 +28,7 @@ PROFILES_DIR = Path(os.environ.get("HI8_PROFILES_DIR", Path(__file__).parent / "
 # Nombres de los controles, en el mismo orden que la lista 'controls' de la interfaz
 CONTROL_NAMES = ["denoise", "contrast", "brightness", "saturation", "sharpen", "ai_blend",
                  "force_deint", "bitrate", "crop_bottom", "chroma_shift", "ai_res", "codec",
-                 "stabilize", "audio_denoise", "auto_wb", "normalize_audio", "auto_exposure"]
+                 "stabilize", "audio_denoise", "auto_wb", "normalize_audio", "auto_exposure", "aspect"]
 _enhancer = None
 STOP = threading.Event()    # botón «Cancelar»: tira lo que lleva el vídeo en curso
 PAUSE = threading.Event()   # botón «Pausar»: guarda lo hecho para seguir otro día
@@ -156,7 +156,7 @@ def get_enhancer():
 
 PICKER_SCRIPT = """
 activate
-set elegidos to choose file with prompt "Elige los vídeos Hi8" of type {"public.mpeg-4"} ¬
+set elegidos to choose file with prompt "Elige los vídeos (MP4, DV, MOV, AVI…)" of type {"public.movie"} ¬
     default location (path to desktop folder) with multiple selections allowed
 set texto to ""
 repeat with f in elegidos
@@ -226,13 +226,21 @@ def show_info(paths):
 
 def make_params(denoise, contrast, brightness, saturation, sharpen, ai_blend, force_deint,
                 bitrate, crop_bottom, chroma_shift, ai_res, codec, stabilize, audio_denoise,
-                auto_wb, normalize_audio, auto_exposure):
+                auto_wb, normalize_audio, auto_exposure, aspect="Automático"):
     return eng.Params(denoise, contrast, brightness, saturation, sharpen, ai_blend,
                       force_deint, str(bitrate).strip() or "12M", int(crop_bottom),
                       int(chroma_shift), 360 if "360" in str(ai_res) else 540,
                       "hevc" if "HEVC" in str(codec) else "h264", int(stabilize),
                       float(audio_denoise), float(auto_wb), bool(normalize_audio),
-                      float(auto_exposure))
+                      float(auto_exposure), aspect_value(aspect))
+
+
+def aspect_value(text) -> str:
+    """Texto del control «Formato de imagen» → valor del motor ("auto", "4:3" o "16:9")."""
+    for value in ("16:9", "4:3"):
+        if value in str(text):
+            return value
+    return "auto"
 
 
 def fmt_eta(sec: float) -> str:
@@ -595,6 +603,10 @@ with gr.Blocks(title="MAG-Restauración Hi8", delete_cache=(3600, 86400)) as app
                         c["bitrate"] = gr.Dropdown(["8M", "12M", "18M", "25M"], value="12M",
                                                    allow_custom_value=True, label="Calidad (bitrate)",
                                                    info="Más = mejor y más grande. Con HEVC, 8M ≈ 12M de H.264")
+                        c["aspect"] = gr.Radio(["Automático", "4:3", "16:9 (panorámico)"], value="Automático",
+                                               label="Formato de imagen (aspect)",
+                                               info="Automático: 4:3, salvo archivos DV de MiniDV grabados en 16:9. "
+                                                    "Elige 16:9 si una cinta panorámica sale estrechada")
 
             # La lista sigue el orden de CONTROL_NAMES, que es el que esperan make_params y los perfiles
             controls = [c[name] for name in CONTROL_NAMES]

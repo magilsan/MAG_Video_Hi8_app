@@ -22,11 +22,10 @@ pausa_y_salir() {
     exit 1
 }
 
-# Perfiles: la primera vez se copia el perfil 'Por defecto'
+# Perfiles de serie ('Por defecto', 'MiniDV'…): se copian los que falten.
+# cp -n = no sobrescribir: si el usuario cambió uno, se respeta su versión.
 mkdir -p "$HI8_PROFILES_DIR"
-if [[ -z "$(ls -A "$HI8_PROFILES_DIR")" ]]; then
-    cp "$APP_DIR"/perfiles/*.json "$HI8_PROFILES_DIR"/
-fi
+cp -n "$APP_DIR"/perfiles/*.json "$HI8_PROFILES_DIR"/ 2>/dev/null
 
 # 1. uv (gestor de Python). Se instala en ~/.local/bin, sin contraseña.
 if ! command -v uv >/dev/null; then
