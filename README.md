@@ -38,13 +38,23 @@ Solo la primera vez:
    ```bash
    cd ~/Proyectos/MAG_Video_Hi8_app && uv sync
    ```
+4. Crea la app y se instalará sola en **Aplicaciones**:
+   ```bash
+   cd ~/Proyectos/MAG_Video_Hi8_app && zsh mac_app/empaquetar.sh
+   ```
+   Repite este paso cada vez que el programa cambie, para tener la última versión. Si la
+   app está abierta, el script **no la toca** (se sobrescribiría mientras procesa) y
+   avisa: ciérrala y vuelve a ejecutarlo.
+
+   La carpeta `dist/` del proyecto es solo la «fábrica»: allí queda el `.zip` para otros
+   Macs. **Usa siempre la app de Aplicaciones.**
 
 ### Opción B — En otro Mac, como aplicación
 1. En el Mac del proyecto, crea la app:
    ```bash
    cd ~/Proyectos/MAG_Video_Hi8_app && zsh mac_app/empaquetar.sh
    ```
-   Se genera `dist/MAG Restauracion Hi8.zip` (unos 170 KB).
+   Se genera `dist/MAG Restauracion Hi8.zip` (unos 190 KB).
 2. Pásalo al otro Mac (AirDrop, USB, correo…) y haz doble clic en el `.zip`. Aparece una
    carpeta con dos cosas:
    - **MAG Restauracion Hi8**: la app. Arrástrala a la carpeta **Aplicaciones**.
@@ -69,9 +79,17 @@ Aplicaciones. Los perfiles guardados se conservan.
 ## 2. Abrir y cerrar el programa
 
 **Abrir** (cualquiera de estas formas):
-- Doble clic en **MAG-Restauracion Hi8.command** en el Escritorio (este Mac).
-- Doble clic en **MAG Restauracion Hi8** en Aplicaciones (otro Mac).
+- **MAG Restauracion Hi8** en **Aplicaciones**: desde el Launchpad, el Dock o Spotlight
+  (⌘ + espacio y escribe «MAG»). Es la forma recomendada.
+- Doble clic en **MAG-Restauracion Hi8.command** en el Escritorio (solo en este Mac):
+  ejecuta directamente el código del proyecto, también los cambios aún sin empaquetar.
 - Desde la Terminal: `cd ~/Proyectos/MAG_Video_Hi8_app && uv run hi8_app.py`
+
+Tus perfiles, la última carpeta elegida y el registro se guardan **fuera de la app**, así
+que se conservan al actualizarla. Ojo: la app de Aplicaciones y el acceso directo del
+Escritorio comparten la última carpeta y el registro, pero **cada uno tiene sus propios
+perfiles** (ver [Dónde se guarda cada cosa](#11-dónde-se-guarda-cada-cosa)). Usa siempre
+la misma forma de abrirla.
 
 Se abre una **ventana de Terminal** y, unos segundos después, el programa en el
 **navegador**. Si el navegador no se abre solo, entra en **http://127.0.0.1:7860**.
@@ -452,8 +470,8 @@ vez que se reproduce.
 | Vídeos restaurados | `~/Desktop/Videos HI8/restaurados/` (o la carpeta que elijas) |
 | Vídeos a medias (pausados) | carpeta «…_restaurado (sin terminar)» junto a los restaurados (se borra sola al terminar) |
 | Fotogramas | `~/Desktop/Videos HI8/fotogramas/` (o la carpeta que elijas) |
-| Perfiles (este Mac) | `~/Proyectos/MAG_Video_Hi8_app/perfiles/` |
-| Perfiles (app en otro Mac) | `~/Library/Application Support/MAG-Restauracion-Hi8/perfiles/` |
+| Perfiles (app de Aplicaciones) | `~/Library/Application Support/MAG-Restauracion-Hi8/perfiles/` |
+| Perfiles (acceso directo del Escritorio) | `~/Proyectos/MAG_Video_Hi8_app/perfiles/` |
 | Modelo de IA y medidas de volumen | `~/.cache/hi8/` |
 | Copias temporales de discos externos | `~/.cache/hi8/copias/` (se borran solas) |
 | Previews | carpeta temporal del sistema (se borran al reiniciar el Mac) |

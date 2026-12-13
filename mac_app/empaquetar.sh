@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Crea 'dist/MAG Restauracion Hi8.app' y un .zip listo para pasar a otro Mac (AirDrop, USB…).
+# Crea la app, la instala en /Applications (si no está abierta) y deja en dist/ un .zip
+# listo para pasar a otro Mac (AirDrop, USB…).
 # Uso (desde la carpeta del proyecto):  zsh mac_app/empaquetar.sh
 set -e
 cd "${0:A:h:h}"                                   # carpeta del proyecto
@@ -13,12 +14,12 @@ trap 'rm -rf "$OBRA"' EXIT                        # borrarla al acabar, pase lo 
 APP="$OBRA/$NOMBRE.app"
 C="$APP/Contents"
 
-echo "▶ Creando dist/$NOMBRE.app (versión $VERSION)"
+echo "▶ Creando $NOMBRE.app (versión $VERSION)"
 mkdir -p dist "$C/MacOS" "$C/Resources/app/perfiles"
 
 # 1. Código del programa (solo lo necesario: nada de tests, .venv ni git)
 cp hi8_*.py pyproject.toml uv.lock README.md "$C/Resources/app/"   # README = manual de la pestaña Ayuda
-cp "perfiles/Por defecto.json" "$C/Resources/app/perfiles/"
+cp perfiles/*.json "$C/Resources/app/perfiles/"                  # perfiles de serie
 
 # 2. Arranque
 cp mac_app/arrancar.sh "$C/Resources/"
@@ -72,8 +73,22 @@ uv run --quiet python hi8_manual.py "$PAQUETE/Manual de uso.html"
 rm -rf "dist/$NOMBRE.app" "dist/$NOMBRE.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$PAQUETE" "dist/$NOMBRE.zip"   # sin atributos ocultos (archivos ._)
 
-# 7. Copia de la app en dist/ para probarla en este Mac
-ditto "$APP" "dist/$NOMBRE.app"
-
+# 7. Instalar en Aplicaciones, que es desde donde se usa. dist/ es solo la «fábrica».
+#    Si la app está abierta NO se toca: se sobrescribiría mientras procesa.
+DESTINO="/Applications/$NOMBRE.app"
+abierta() {   # ¿algún hi8_app.py se está ejecutando desde dentro de la app instalada?
+    for pid in $(pgrep -f hi8_app.py); do
+        lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | grep -q "^n$DESTINO" && return 0
+    done
+    return 1
+}
 echo "✅ Listo:"
 ls -lh "dist/$NOMBRE.zip" | awk '{print "   " $5 "  " $9 " " $10 " " $11 " " $12}'
+if abierta; then
+    echo "⚠️  La app de Aplicaciones está abierta: NO se ha actualizado."
+    echo "   Ciérrala (cierra su ventana de Terminal) y vuelve a ejecutar este script."
+else
+    rm -rf "$DESTINO"
+    ditto "$APP" "$DESTINO"
+    echo "   Instalada en $DESTINO"
+fi
